@@ -139,7 +139,7 @@ def write_markdown(report: dict) -> None:
             for y, r in rep["rolling_origin"].items():
                 md.append(f"| {y} | {r['base_rate_test']:.4f} | {cell(r['ensemble'], 'bss_vs_climatology')} | {cell(r['ensemble'], 'pr_auc')} | {r['climatology']['pr_auc']:.3f} | {r['ensemble']['csi']:.3f} |")
             bss = [r["ensemble"]["bss_vs_climatology"] for r in rep["rolling_origin"].values()]
-            md += ["", f"Ensemble BSS across the 8 origins: mean {np.mean(bss):.3f}, min {np.min(bss):.3f}, max {np.max(bss):.3f}; positive in {sum(b > 0 for b in bss)}/8 years.", ""]
+            md += ["", f"Ensemble BSS across the {len(bss)} origins run: mean {np.mean(bss):.3f}, min {np.min(bss):.3f}, max {np.max(bss):.3f}; positive in {sum(b > 0 for b in bss)}/{len(bss)} years.", ""]
         if "thresholds" in rep:
             md += [f"## Experiment {exp_name}: event definition (test 2020–2025)", "",
                    "| Event | Test base rate | Test events | Ensemble BSS [95% CI] | Ensemble PR-AUC [95% CI] | Climatology PR-AUC | CSI |", "|---|---|---|---|---|---|---|"]

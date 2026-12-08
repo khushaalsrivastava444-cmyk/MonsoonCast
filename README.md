@@ -49,6 +49,32 @@ Full tables (all models, uncalibrated members, B − A, per year, quantile cover
 
 ![skill scores](reports/figures/skill_scores.png)
 
+### Robustness ([`reports/sensitivity.md`](reports/sensitivity.md))
+
+- **Rolling origin** (train 2001..Y−4, calibrate Y−3..Y−1, test one year Y):
+  - Experiment A: ensemble BSS is positive in 8 of 8 years, 2018–2025 (mean 0.086, range 0.059–0.111).
+  - Experiment B: positive in all 7 years run, 2018–2024 (mean 0.103). The 2025 origin was not run because of the time limit.
+- **Event definition (Experiment A)** — ensemble BSS by threshold:
+
+  | Threshold | Ensemble BSS |
+  |---|---|
+  | ≥ 50 mm | 0.089 |
+  | ≥ 64.5 mm (IMD heavy) | 0.082 |
+  | ≥ 115.6 mm (IMD very heavy, 0.4% of cell-days) | 0.050 |
+  | per-cell 95th percentile | 0.070 |
+
+- **Lead time (Experiment A)** — ensemble BSS by lead:
+
+  | Lead | Ensemble BSS |
+  |---|---|
+  | 1 day | 0.089 |
+  | 2 days | 0.025 |
+  | 3 days | 0.013 |
+
+  Rainfall history alone carries little information beyond tomorrow.
+
+Status of each sensitivity run, and why some were not run, is in [`DECISIONS.md`](DECISIONS.md).
+
 ## Data
 
 | Source | Used for | Access |
