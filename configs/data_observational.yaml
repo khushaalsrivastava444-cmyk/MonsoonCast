@@ -4,7 +4,9 @@
 
 data:
   mode: "observational"
-  dataset_root: "D:/projects/Monsoon Cast/DataSet Monssoncast"
+  # Resolved as: --dataset-root CLI flag > MONSOONCAST_DATASET_ROOT env var > this value.
+  # Relative paths are resolved against the repository root.
+  dataset_root: "DataSet Monssoncast"
   raw_dir: "data/raw"
   interim_dir: "data/interim_observational"
   processed_dir: "data/processed_observational"

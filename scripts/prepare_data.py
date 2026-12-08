@@ -23,7 +23,7 @@ import xarray as xr
 # Add src to path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from monsooncast.config import load_data_config
+from monsooncast.config import PROJECT_ROOT, load_data_config
 from monsooncast.data.loaders import (
     ERA5Adapter,
     generate_synthetic_monsoon_dataset,
@@ -44,6 +44,14 @@ from monsooncast.features.engineering import (
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("prepare_data")
+
+
+def _display_path(path: Path) -> str:
+    """Show paths relative to the repository root so reports never embed machine-specific prefixes."""
+    try:
+        return path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.name
 
 
 def write_coverage_reports(
@@ -276,7 +284,7 @@ def main():
         "diagnostic_mode": "retrospective_reanalysis" if args.include_era5 else "antecedent_rainfall_only",
         "prediction_cutoff": f"{cfg.era5.cutoff_utc_hour:02d}:00 UTC (08:30 IST) on issue_date t",
         "imd_observation_window": "24-hour accumulated rainfall ending 08:30 IST (03:00 UTC) on calendar date D",
-        "imd_source_dir": str(cfg.resolve_imd_dir(args.dataset_root)) if mode == "observational" else str(cfg.raw_dir),
+        "imd_source_dir": _display_path(cfg.resolve_imd_dir(args.dataset_root)) if mode == "observational" else str(cfg.raw_dir),
         "era5_source": (
             f"s3://{cfg.era5.bucket}/{cfg.era5.prefix} (groups: {cfg.era5.pressure_group}, {cfg.era5.single_group})"
             if (args.include_era5 and mode == "observational")

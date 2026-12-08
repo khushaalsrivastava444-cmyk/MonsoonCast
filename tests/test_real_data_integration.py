@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import os
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
 
-from monsooncast.config import ERA5Config, load_config, load_data_config
+from monsooncast.config import ERA5Config, load_config, load_data_config, resolve_dataset_root
 from monsooncast.data.loaders import (
     STANDARD_GRAVITY,
     ERA5Adapter,
@@ -22,9 +19,8 @@ from monsooncast.data.preprocessing import subset_spatial
 from monsooncast.data.validation import DataValidationError, audit_era5_coverage, audit_imd_coverage
 from monsooncast.features.engineering import build_tabular_feature_dataset
 
-EXTERNAL_DATASET_ROOT = Path(
-    os.environ.get("MONSOONCAST_DATASET_ROOT", r"D:\projects\Monsoon Cast\DataSet Monssoncast")
-)
+# MONSOONCAST_DATASET_ROOT env var, else ./DataSet Monssoncast; real-data tests skip if absent.
+EXTERNAL_DATASET_ROOT = resolve_dataset_root()
 IMD_DIR = EXTERNAL_DATASET_ROOT / "IMD"
 
 

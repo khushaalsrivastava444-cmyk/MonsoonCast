@@ -60,15 +60,23 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # Large scientific data (strictly keep raw NetCDF / GRIB out of git)
 data/raw/*
 !data/raw/README.md
 data/interim/*
 !data/interim/README.md
+data/interim*/
+data/processed_observational/
 data/processed/*
 !data/processed/README.md
 !data/raw/synthetic_sample.nc
+!data/processed/test.parquet
+
+# Large tabular outputs (only explicitly allowed small files are tracked)
+*.parquet
 !data/processed/test.parquet
 
 # Trained model binaries and checkpoints

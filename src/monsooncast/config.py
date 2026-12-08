@@ -11,6 +11,23 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, Field
 
+# Repository root (src/monsooncast/config.py -> repo root). Relative dataset paths resolve here.
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATASET_ROOT_ENV_VAR = "MONSOONCAST_DATASET_ROOT"
+DEFAULT_DATASET_ROOT = "DataSet Monssoncast"
+
+
+def resolve_dataset_root(override: str | Path | None = None, config_value: str | None = None) -> Path:
+    """Resolve the external raw-data root directory.
+
+    Priority: explicit override (CLI flag) > MONSOONCAST_DATASET_ROOT env var >
+    config value > "./DataSet Monssoncast". Relative paths are resolved against
+    the repository root so results do not depend on the current working directory.
+    """
+    raw_root = override or os.environ.get(DATASET_ROOT_ENV_VAR) or config_value or DEFAULT_DATASET_ROOT
+    root = Path(raw_root).expanduser()
+    return root if root.is_absolute() else PROJECT_ROOT / root
+
 
 class SpatialBounds(BaseModel):
     lat_min: float = Field(default=18.0, ge=5.0, le=40.0)
@@ -73,26 +90,19 @@ class DataConfig(BaseModel):
     temporal_scope: TemporalScope = Field(default_factory=TemporalScope)
     target: TargetConfig = Field(default_factory=TargetConfig)
 
-    def resolve_dataset_root(self, override: str | Path | None = None) -> Path | None:
-        """Resolve external dataset root from override, env var, or YAML config."""
-        raw_root = override or os.environ.get("MONSOONCAST_DATASET_ROOT") or self.dataset_root
-        return Path(raw_root) if raw_root else None
+    def resolve_dataset_root(self, override: str | Path | None = None) -> Path:
+        """Resolve external dataset root (CLI override > env var > YAML > default)."""
+        return resolve_dataset_root(override, self.dataset_root)
 
     def resolve_imd_dir(self, dataset_root_override: str | Path | None = None) -> Path:
-        """Resolve IMD observational directory from dataset root or raw_dir."""
-        root = self.resolve_dataset_root(dataset_root_override)
-        if root is not None:
-            return root / self.imd.subdir
-        return Path(self.raw_dir) / "imd"
+        """Resolve the IMD observational directory under the dataset root."""
+        return self.resolve_dataset_root(dataset_root_override) / self.imd.subdir
 
     def resolve_era5_dir(self, dataset_root_override: str | Path | None = None) -> Path:
-        """Resolve ERA5 directory/cache from era5.cache_dir, dataset root, or raw_dir."""
+        """Resolve the ERA5 directory: era5.cache_dir if set, else <dataset_root>/ERA5."""
         if self.era5.cache_dir:
             return Path(self.era5.cache_dir)
-        root = self.resolve_dataset_root(dataset_root_override)
-        if root is not None:
-            return root / self.era5.subdir
-        return Path(self.raw_dir) / "era5"
+        return self.resolve_dataset_root(dataset_root_override) / self.era5.subdir
 
 
 class FeatureConfig(BaseModel):

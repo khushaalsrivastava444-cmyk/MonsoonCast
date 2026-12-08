@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-05T01:08:35.600241",
+  "generated_at": "2026-12-08T18:23:20.672988",
   "mode": "observational",
   "config_path": "configs/data_observational.yaml",
   "provenance": {
@@ -7,7 +7,7 @@
     "diagnostic_mode": "antecedent_rainfall_only",
     "prediction_cutoff": "03:00 UTC (08:30 IST) on issue_date t",
     "imd_observation_window": "24-hour accumulated rainfall ending 08:30 IST (03:00 UTC) on calendar date D",
-    "imd_source_dir": "D:\\projects\\Monsoon Cast\\DataSet Monssoncast\\IMD",
+    "imd_source_dir": "DataSet Monssoncast/IMD",
     "era5_source": "disabled",
     "era5_is_operational_forecast": false,
     "era5_note": "ERA5 is retrospectively assimilated reanalysis, not an operational real-time forecast."
