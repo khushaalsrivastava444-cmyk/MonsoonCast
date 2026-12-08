@@ -1,0 +1,42 @@
+{
+  "permutation_brier_increase": {
+    "clim_event_freq": 0.001274,
+    "nbr5_mean": 0.001046,
+    "box_mean_d0": 0.000592,
+    "rain_d0": 0.000341,
+    "nbr5_max": 0.000297,
+    "nbr3_mean": 0.000246,
+    "rain_d1": 0.000209,
+    "clim_rain": 0.000204,
+    "rain_sum7d": 0.000171,
+    "rain_sum15d": 0.00013,
+    "doy_sin": 8.3e-05,
+    "nbr3_max": 6.5e-05,
+    "rain_d3": 5.1e-05,
+    "rain_max7d": 4.9e-05,
+    "rain_d2": 2.7e-05,
+    "rain_sum3d": 2.2e-05,
+    "doy_cos": 1.3e-05
+  },
+  "permutation_rows": 200000,
+  "baseline_brier": 0.027188,
+  "xgboost_gain_share": {
+    "nbr5_mean": 0.357444,
+    "box_mean_d0": 0.140382,
+    "nbr3_mean": 0.108652,
+    "clim_event_freq": 0.084812,
+    "nbr5_max": 0.082258,
+    "doy_sin": 0.069482,
+    "clim_rain": 0.037947,
+    "rain_d1": 0.024741,
+    "doy_cos": 0.023723,
+    "rain_sum15d": 0.016879,
+    "rain_d3": 0.011053,
+    "rain_d2": 0.009084,
+    "rain_sum7d": 0.008145,
+    "rain_d0": 0.0078,
+    "rain_sum3d": 0.006469,
+    "rain_max7d": 0.006104,
+    "nbr3_max": 0.005024
+  }
+}

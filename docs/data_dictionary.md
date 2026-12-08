@@ -1,42 +1,63 @@
-# MonsoonCast Data Dictionary
+# Data dictionary
 
-## 1. Grid Coordinates & Dimensions
+## Feature table (`monsooncast.features.build_features`)
 
-| Dimension | Description | Standard Values / Range | Coordinate Name |
-| :--- | :--- | :--- | :--- |
-| `time` | Observation timestamp (UTC / IST 08:30) | Daily frequency (e.g. 2010-06-01 to 2023-09-30) | `time` |
-| `lat` | Latitude (degrees north) | 6.5°N to 38.5°N (0.25° spacing) | `lat` or `latitude` |
-| `lon` | Longitude (degrees east) | 66.5°E to 100.5°E (0.25° spacing) | `lon` or `longitude` |
+One row = one grid cell on one issue day *t* (1 June – 29 September, 2001–2025):
+1,073 cells × 3,025 days = **3,245,825 rows**. All feature columns are float32.
 
-## 2. Variables & Physical Predictors
+| Column | Unit | Definition |
+|---|---|---|
+| `date` | date | Issue day *t* (forecast made 08:30 IST on *t*) |
+| `target_date` | date | *t + 1* |
+| `year` | – | Year of *t* (decides the split) |
+| `lat`, `lon` | ° | Cell centre (0.25° IMD grid) |
+| `rain_d0` | mm | IMD rain dated *t* (24 h ending 08:30 IST on *t*) |
+| `rain_d1`, `rain_d2`, `rain_d3` | mm | IMD rain dated *t−1*, *t−2*, *t−3* |
+| `rain_sum3d`, `rain_sum7d`, `rain_sum15d` | mm | Sum of IMD rain over the last 3 / 7 / 15 days, ending *t* |
+| `rain_max7d` | mm | Maximum daily rain over the last 7 days, ending *t* |
+| `nbr3_mean`, `nbr3_max` | mm | Mean / max of rain on *t* in the 3×3 cells around the cell (buffered grid, sea cells ignored) |
+| `nbr5_mean`, `nbr5_max` | mm | Same for 5×5 |
+| `box_mean_d0` | mm | Mean rain on *t* over all 1,073 box cells |
+| `clim_rain` | mm | Smoothed training-years (2001–2016) mean rain for the cell and the target calendar day (± 7 days) |
+| `clim_event_freq` | 0–1 | Smoothed training-years frequency of rain ≥ 50 mm for the cell and target calendar day |
+| `doy_sin`, `doy_cos` | – | sin / cos(2π · day-of-year(*t+1*) / 365.25) |
+| `era5_msl` | hPa | **B only.** ERA5 mean sea-level pressure, UTC-day mean of *t − 1* |
+| `era5_tcwv` | kg m⁻² | **B only.** Total column water vapour, UTC day *t − 1* |
+| `era5_u850`, `era5_v850` | m s⁻¹ | **B only.** Zonal / meridional wind at 850 hPa, UTC day *t − 1* |
+| `era5_wind850` | m s⁻¹ | **B only.** √(u² + v²) of the 850 hPa hourly winds, UTC-day mean |
+| `era5_z500` | gpm | **B only.** Geopotential height at 500 hPa, UTC day *t − 1* |
+| `target_rain` | mm | IMD rain dated *t + 1* (the quantity being forecast) |
+| `target_event` | 0/1 | 1 if `target_rain` ≥ 50 mm |
 
-### Target Variables
-- `rainfall`: 24-hour accumulated rainfall (mm/day). Range: $[0.0, 1000.0+]$.
-- `extreme_event`: Binary indicator $\mathbb{I}(\text{rainfall}_{t+1} \ge \tau)$.
-  - Values: `0` (Non-extreme), `1` (Extreme rainfall event).
+## Model bundle (`artifacts/experiment_<X>/model_bundle.joblib`)
 
-### Engineered Antecedent Features
-- `rain_lag1`: 1-day lagged rainfall $R(s, t)$ in mm/day.
-- `rain_lag2`: 2-day lagged rainfall $R(s, t-1)$ in mm/day.
-- `rain_lag3`: 3-day lagged rainfall $R(s, t-2)$ in mm/day.
-- `rain_lag7`: 7-day lagged rainfall $R(s, t-6)$ in mm/day.
-- `rain_roll_sum3`: Trailing 3-day cumulative rainfall $\sum_{k=0}^2 R(s, t-k)$ in mm.
-- `rain_roll_sum7`: Trailing 7-day cumulative rainfall $\sum_{k=0}^6 R(s, t-k)$ in mm.
-- `rain_roll_max7`: Trailing 7-day maximum daily rainfall in mm/day.
-- `rain_roll_mean7`: Trailing 7-day mean daily rainfall in mm/day.
-- `rain_spatial_mean3x3`: Mean rainfall of 8 neighboring grid cells on day $t$ (mm/day).
-- `rain_spatial_max3x3`: Maximum rainfall among 8 neighboring grid cells on day $t$ (mm/day).
-- `climatology_mean`: Historical daily rainfall expectation for given (lat, lon, DOY) computed on train set.
-- `doy_sin`: Sine component of seasonal day of year $\sin(2\pi \cdot \text{DOY} / 365.25)$.
-- `doy_cos`: Cosine component of seasonal day of year $\cos(2\pi \cdot \text{DOY} / 365.25)$.
+| Key | Content |
+|---|---|
+| `data_source`, `label` | e.g. "IMD observed 0.25° daily gridded rainfall"; "antecedent observed rainfall" / "retrospective reanalysis diagnostic" |
+| `splits` | train / calibration / test years |
+| `features`, `feature_medians`, `feature_ranges` | Feature list, plus medians and ranges on the training years (the API fills missing inputs with the medians) |
+| `members` | Fitted estimators, each with its calibrator (isotonic or Platt) and CSI-optimal threshold |
+| `ensemble` | Mean of calibrated members and its threshold |
+| `climatology`, `persistence` | Baselines |
+| `quantile_model` | XGBoost 10/50/90% rain quantiles (sorted, no crossing) |
+| `thresholds`, `calibration_methods`, `base_rates`, `fit_seconds`, `seed`, `config` | As named |
+| `data_manifest` | IMD file names, years, day counts and SHA-256 |
+| `era5_files` | ERA5 file names (B) |
 
-### Atmospheric Reanalysis Variables (ERA5 Mode — Icechunk & Standardized Units)
-- `z500`: Geopotential height at 500 hPa in geopotential meters (**gpm**); converted from raw ERA5 Icechunk geopotential ($\text{m}^2/\text{s}^2$) via division by WMO standard gravity ($9.80665\text{ m s}^{-2}$).
-- `u850`, `v850`: Zonal and meridional winds at 850 hPa ($\text{m s}^{-1}$) capturing the low-level monsoon jet.
-- `tcwv`: Total column water vapour ($\text{kg m}^{-2}$).
-- `msl`: Mean sea level pressure in hectopascals (**hPa**); converted from raw ERA5 Icechunk pressure ($\text{Pa}$) via division by $100.0$.
+## Results (`artifacts/experiment_<X>/results.json`, copied to `artifacts/serving/results_<X>.json`)
 
-## 3. Source Conventions & Missing Value Policy
-- **Actual IMD $0.25^\circ$ NetCDF (`RF25_indYYYY_rfp25.nc`):** Coordinates `TIME`, `LATITUDE`, `LONGITUDE`; variable `RAINFALL` (`units: mm` representing 24h daily accumulation ending 08:30 IST / 03:00 UTC). Standardized internally to `(time, lat, lon)` and `rain`.
-- **ERA5 Icechunk (`earthmover-icechunk-era5`, prefix `icechunkV2`):** Groups `pressure/temporal` (`z`, `u`, `v`) and `single/temporal` (`msl`, `tcwv`); coordinates `valid_time`, `pressure_level`, `latitude`, `longitude`.
-- **Missing Value Integrity:** IMD missing/ocean marker `-999.0` and any invalid negative observations are masked to `NaN` and **never** converted into `0.0`. Rows containing `NaN` predictors during observational feature assembly are explicitly audited and dropped rather than zero-filled.
+- `calibrated.<forecast>`: `brier`, `bss_vs_climatology`, `log_loss`, `roc_auc`, `pr_auc`,
+  `ece`, `reliability` (10 bins), `threshold`, `pod`, `far`, `csi`, `ets`, plus `*_ci95` for BSS,
+  PR-AUC and CSI.
+- `uncalibrated_members.<member>`: raw-output scores, for reference only.
+- `per_year.<year>`: base rate, number of events, and ensemble / climatology / persistence scores.
+- `cell_bss_summary`, `quantile_regression` (coverage, width, crossings), `sanity`, `base_rates`,
+  `thresholds`, `runtime_seconds`, `coverage` (IMD audit).
+
+## Serving files (`artifacts/serving/`, committed)
+
+| File | Used by |
+|---|---|
+| `model_bundle.joblib` | API (Experiment A, the version usable in real time) |
+| `test_predictions.parquet` | App. Columns: `date`, `lat`, `lon`, `rain_d0`, `target_rain`, `p_climatology`, `q10`, `q50`, `q90`, `p_A`, `spread_A`, `p_B`, `spread_B` for 2020–2025 |
+| `results_*.json`, `feature_importance_*.json`, `cell_bss_*.csv`, `comparison.json` | App |

@@ -1,43 +1,72 @@
-# MonsoonCast Data Governance and Directory Structure
+# Data
 
-This directory manages meteorological observation datasets, reanalysis products, and processed experimental tensors.
+**No raw data is stored in this repository.** The pipeline reads real data from an external
+folder and refuses to run if it is missing. There is no synthetic fallback.
 
-## Directory Layout
+## Where the data must be
 
 ```
-data/
-├── README.md               # Data governance and acquisition documentation
-├── raw/                    # Untouched, immutable source files
-│   ├── imd/                # IMD daily gridded rainfall NetCDF files
-│   ├── era5/               # ERA5 single-level and pressure-level NetCDFs (optional)
-│   └── synthetic_sample.nc # Small synthetic sample strictly for test verification
-├── interim/                # Cleaned, coordinate-aligned, seasonally filtered data
-└── processed/              # Feature matrices (lagged predictors, extreme event labels)
+<dataset root>/                       default: ./DataSet Monssoncast  (gitignored)
+├── IMD/RF25_ind2001_rfp25.nc ... RF25_ind2025_rfp25.nc     (25 files, ~24 MB each)
+└── ERA5/era5_daily_2001.nc   ... era5_daily_2025.nc        (25 files, ~4.5 MB each; Experiment B only)
 ```
 
-## Data Sources
+Point the code at it with an environment variable (any OS):
 
-### 1. IMD 0.25° x 0.25° Daily Gridded Rainfall (Dataset A)
-- **Provider:** India Meteorological Department (IMD), Pune, National Climate Center (NCC).
-- **Source:** [IMD Pune Gridded NetCDF Archive](https://www.imdpune.gov.in/cmpg/Griddata/Rainfall_25_NetCDF.html)
-- **Spatial Domain:** 6.5°N – 38.5°N, 66.5°E – 100.5°E (129 x 135 grid points at 0.25° resolution).
-- **Temporal Resolution:** Daily accumulated rainfall (08:30 IST to 08:30 IST next day).
-- **Units:** mm/day.
-- **Missing Value Flag:** `-999.0` (indicates oceanic grid points or unmonitored border areas).
-- **Licensing & Attribution:** For educational and non-commercial research use; proper citation of IMD NCC Pune required.
+```bash
+export MONSOONCAST_DATASET_ROOT="/path/to/DataSet Monssoncast"      # bash
+$env:MONSOONCAST_DATASET_ROOT = "D:\path\to\DataSet Monssoncast"     # PowerShell
+```
 
-### 2. ERA5 Atmospheric Reanalysis (Dataset B)
-- **Provider:** European Centre for Medium-Range Weather Forecasts (ECMWF) via Copernicus Climate Data Store (CDS).
-- **Variables:** Geopotential height (500 hPa), U/V zonal & meridional wind (850 hPa & 200 hPa), Specific Humidity (700 hPa & 850 hPa), Total Column Water Vapour (TCWV), Mean Sea Level Pressure (MSLP).
-- **Role:** Atmospheric state predictors for retrospective association and multi-variate diagnostic experiments.
+The resolution order is: `--dataset-root` flag, then `MONSOONCAST_DATASET_ROOT`, then
+`dataset_root` in `configs/data.yaml`, then `./DataSet Monssoncast`.
 
-### 3. Numerical Weather Prediction Ensemble Forecasts (Dataset C - Extension)
-- **Provider:** TIGGE / ECMWF ensemble forecast archives.
-- **Temporal Alignment Constraint:** Forecasts must be indexed by issue time ($t_{init}$), lead time ($\Delta t$), and valid time ($t_{valid} = t_{init} + \Delta t$).
+## 1. IMD daily gridded rainfall, 0.25° (required)
 
-## Software Verification Policy: Synthetic vs Real Data
+- **Source:** India Meteorological Department, Pune. "Yearly Gridded Rainfall (0.25 x 0.25) data
+  NetCDF File": https://imdpune.gov.in/cmpg/Griddata/Rainfall_25_NetCDF.html. The Python package
+  `imdlib` can also download it.
+- **Reference:** Pai D.S., Sridhar L., Rajeevan M., Sreejith O.P., Satbhai N.S., Mukhopadhyay B.
+  (2014). *Development of a new high spatial resolution (0.25° × 0.25°) long period (1901–2010)
+  daily gridded rainfall data set over India and its comparison with existing data sets over the
+  region.* MAUSAM 65(1), 1–18.
+- **Layout:** variable `RAINFALL` (mm) on `TIME × LATITUDE × LONGITUDE` = 365/366 × 129 × 135
+  (6.5–38.5°N, 66.5–100°E), with `-999` over the sea.
+- **Day convention:** the value dated D is the 24 h total ending 08:30 IST on D (verified, see
+  `docs/methodology.md` §3).
+- **Audit (2001–2025, study box):** 9,131 continuous days, 0 missing dates, 0 duplicates, 0 missing
+  values in the 1,073 box cells, maximum 822 mm/day. Each file's SHA-256 is recorded in the model
+  bundle (`data_manifest`).
 
-To guarantee end-to-end automated testing without requiring an immediate multi-gigabyte download, the pipeline includes a deterministic synthetic generator (`generate_synthetic_monsoon_dataset`).
-- **Synthetic data are strictly marked with `is_synthetic = True` metadata.**
-- Synthetic datasets simulate orographic enhancement (Western Ghats), monsoon seasonality (JJAS peak), and zero-inflated Gamma distributions.
-- **Scientific findings and publication metrics must NEVER report synthetic data as empirical observations.**
+## 2. ERA5 reanalysis subset (Experiment B only)
+
+Create it with:
+
+```bash
+pip install -e ".[era5]"
+python scripts/download_era5.py        # resumable; about 35 min; about 110 MB in total
+```
+
+- **Source:** ECMWF ERA5 hourly reanalysis (Hersbach et al., 2020), read anonymously from
+  Earthmover's public Icechunk archive `s3://earthmover-icechunk-era5/icechunkV2`
+  (`single/temporal`, `pressure/temporal`).
+- **Subset:** 17–26°N, 72–83°E (box + 1°), May–October, 2001–2025.
+- **Contents per file:** daily UTC means (00–23 UTC) of `msl` (hPa), `tcwv` (kg m⁻²), `u850`,
+  `v850`, `wind850` (m s⁻¹) and `z500` (gpm). The files are float32 and zlib-compressed. Each is
+  checked after writing for completeness, grid and plausible physical ranges.
+- **Licence:** ERA5 is provided by the Copernicus Climate Change Service under the Copernicus
+  licence. Attribution: "Contains modified Copernicus Climate Change Service information".
+- `ERA5/era5_ci_2020_m05_05_imd_window_03utc.nc` is an old one-month smoke-test file. It is not
+  used and has been left untouched.
+
+## 3. Processed files
+
+`scripts/run_experiment.py` builds the feature table in memory (about 3 s) and writes outputs to
+`artifacts/experiment_<A|B>/` (gitignored). Only the small files the deployed app and API need are
+committed, in `artifacts/serving/`. See `docs/data_dictionary.md` for every column.
+
+## Synthetic data
+
+`monsooncast.data.synthetic.write_synthetic_imd` writes a tiny IMD-like archive (9 × 9 cells,
+6 years). It is used **only by the automated tests** (`tests/conftest.py`), so CI can run without
+real data. It is never used for any reported number.

@@ -1,0 +1,158 @@
+{
+  "climatology": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    },
+    "pr_auc": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    },
+    "csi": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    }
+  },
+  "persistence": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    },
+    "pr_auc": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    },
+    "csi": {
+      "b_minus_a": 0.0,
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "significant": false
+    }
+  },
+  "logistic_regression": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.006256999999999999,
+      "ci95": [
+        0.0017646691497346602,
+        0.010736529198932827
+      ],
+      "significant": true
+    },
+    "pr_auc": {
+      "b_minus_a": 0.004760000000000014,
+      "ci95": [
+        -0.0022334099468219615,
+        0.011142325391798557
+      ],
+      "significant": false
+    },
+    "csi": {
+      "b_minus_a": 0.005139999999999978,
+      "ci95": [
+        -0.00019615496875558238,
+        0.010165942629598822
+      ],
+      "significant": false
+    }
+  },
+  "random_forest": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.00891199999999999,
+      "ci95": [
+        0.006235269085727887,
+        0.011724743456603936
+      ],
+      "significant": true
+    },
+    "pr_auc": {
+      "b_minus_a": 0.012022000000000005,
+      "ci95": [
+        0.007478430550448389,
+        0.01625346569604176
+      ],
+      "significant": true
+    },
+    "csi": {
+      "b_minus_a": 0.007197999999999982,
+      "ci95": [
+        0.002627261568556915,
+        0.011932010343228473
+      ],
+      "significant": true
+    }
+  },
+  "xgboost": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.010245000000000004,
+      "ci95": [
+        7.806280810691065e-06,
+        0.01917082509920693
+      ],
+      "significant": true
+    },
+    "pr_auc": {
+      "b_minus_a": 0.014013999999999999,
+      "ci95": [
+        0.0003101059325984293,
+        0.027218616655105787
+      ],
+      "significant": true
+    },
+    "csi": {
+      "b_minus_a": 0.008027000000000006,
+      "ci95": [
+        -0.001967880317063552,
+        0.01682024180783552
+      ],
+      "significant": false
+    }
+  },
+  "ensemble": {
+    "bss_vs_climatology": {
+      "b_minus_a": 0.010737999999999998,
+      "ci95": [
+        0.0057638209697384955,
+        0.015183366361246486
+      ],
+      "significant": true
+    },
+    "pr_auc": {
+      "b_minus_a": 0.015757999999999994,
+      "ci95": [
+        0.007832225095806332,
+        0.02313423159095787
+      ],
+      "significant": true
+    },
+    "csi": {
+      "b_minus_a": 0.007668000000000008,
+      "ci95": [
+        0.001158138658209069,
+        0.013590738943624192
+      ],
+      "significant": true
+    }
+  }
+}

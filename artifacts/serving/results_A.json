@@ -1,0 +1,629 @@
+{
+  "calibrated": {
+    "climatology": {
+      "brier": 0.032337,
+      "bss_vs_climatology": 0.0,
+      "log_loss": 0.148623,
+      "roc_auc": 0.66323,
+      "pr_auc": 0.082245,
+      "threshold": 0.0917,
+      "pod": 0.113562,
+      "far": 0.837893,
+      "csi": 0.071559,
+      "ets": 0.057344,
+      "ece": 0.003724,
+      "reliability": {
+        "mean_predicted": [
+          0.02738,
+          0.13573,
+          0.24142,
+          0.33351,
+          0.45343,
+          0.5,
+          null,
+          null,
+          null,
+          null
+        ],
+        "observed_frequency": [
+          0.03109,
+          0.13375,
+          0.23708,
+          0.30303,
+          0.47059,
+          0.70833,
+          null,
+          null,
+          null,
+          null
+        ],
+        "count": [
+          762072,
+          11454,
+          4488,
+          858,
+          102,
+          24,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.0,
+        0.0
+      ],
+      "pr_auc_ci95": [
+        0.065598,
+        0.104193
+      ],
+      "csi_ci95": [
+        0.05776,
+        0.086918
+      ]
+    },
+    "persistence": {
+      "brier": 0.031566,
+      "bss_vs_climatology": 0.023857,
+      "log_loss": 0.138871,
+      "roc_auc": 0.60453,
+      "pr_auc": 0.081841,
+      "threshold": 0.2471,
+      "pod": 0.236068,
+      "far": 0.763861,
+      "csi": 0.133853,
+      "ets": 0.11675,
+      "ece": 0.003538,
+      "reliability": {
+        "mean_predicted": [
+          0.02374,
+          null,
+          0.2471,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "observed_frequency": [
+          0.02702,
+          null,
+          0.23614,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "count": [
+          752395,
+          0,
+          26603,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.012358,
+        0.035405
+      ],
+      "pr_auc_ci95": [
+        0.067875,
+        0.097509
+      ],
+      "csi_ci95": [
+        0.115805,
+        0.151124
+      ]
+    },
+    "logistic_regression": {
+      "brier": 0.029872,
+      "bss_vs_climatology": 0.07623,
+      "log_loss": 0.123097,
+      "roc_auc": 0.812138,
+      "pr_auc": 0.201709,
+      "threshold": 0.1367,
+      "pod": 0.296832,
+      "far": 0.750213,
+      "csi": 0.156929,
+      "ets": 0.138438,
+      "ece": 0.000467,
+      "reliability": {
+        "mean_predicted": [
+          0.02342,
+          0.14782,
+          0.23254,
+          0.34387,
+          0.48626,
+          0.55429,
+          0.67033,
+          0.7103,
+          0.84673,
+          0.97514
+        ],
+        "observed_frequency": [
+          0.02345,
+          0.14912,
+          0.24161,
+          0.37541,
+          0.43564,
+          0.56069,
+          0.62602,
+          0.72374,
+          0.71429,
+          0.88462
+        ],
+        "count": [
+          736861,
+          20454,
+          17081,
+          2432,
+          606,
+          758,
+          369,
+          257,
+          154,
+          26
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.059578,
+        0.093691
+      ],
+      "pr_auc_ci95": [
+        0.17186,
+        0.236892
+      ],
+      "csi_ci95": [
+        0.135886,
+        0.18095
+      ]
+    },
+    "random_forest": {
+      "brier": 0.029482,
+      "bss_vs_climatology": 0.088302,
+      "log_loss": 0.12094,
+      "roc_auc": 0.822068,
+      "pr_auc": 0.218479,
+      "threshold": 0.1487,
+      "pod": 0.314907,
+      "far": 0.746698,
+      "csi": 0.163308,
+      "ets": 0.144466,
+      "ece": 0.001251,
+      "reliability": {
+        "mean_predicted": [
+          0.02217,
+          0.14081,
+          0.23787,
+          0.3299,
+          0.43386,
+          0.53999,
+          0.63264,
+          0.74805,
+          null,
+          0.925
+        ],
+        "observed_frequency": [
+          0.02167,
+          0.14986,
+          0.2504,
+          0.36528,
+          0.42912,
+          0.54618,
+          0.66393,
+          0.7507,
+          null,
+          0.75
+        ],
+        "count": [
+          726431,
+          36200,
+          10571,
+          3151,
+          261,
+          996,
+          610,
+          718,
+          0,
+          60
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.070198,
+        0.104833
+      ],
+      "pr_auc_ci95": [
+        0.185001,
+        0.252516
+      ],
+      "csi_ci95": [
+        0.142417,
+        0.183401
+      ]
+    },
+    "xgboost": {
+      "brier": 0.029774,
+      "bss_vs_climatology": 0.07926,
+      "log_loss": 0.124001,
+      "roc_auc": 0.801942,
+      "pr_auc": 0.207648,
+      "threshold": 0.1364,
+      "pod": 0.282139,
+      "far": 0.744226,
+      "csi": 0.154941,
+      "ets": 0.137085,
+      "ece": 0.00124,
+      "reliability": {
+        "mean_predicted": [
+          0.0238,
+          0.13904,
+          0.23746,
+          0.33699,
+          0.41667,
+          0.53569,
+          0.63858,
+          0.73472,
+          0.8418,
+          null
+        ],
+        "observed_frequency": [
+          0.02325,
+          0.14675,
+          0.25344,
+          0.36842,
+          0.45238,
+          0.48419,
+          0.65504,
+          0.73695,
+          0.79532,
+          null
+        ],
+        "count": [
+          733715,
+          29295,
+          11206,
+          1919,
+          84,
+          1423,
+          516,
+          498,
+          342,
+          0
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.063226,
+        0.094838
+      ],
+      "pr_auc_ci95": [
+        0.175271,
+        0.239577
+      ],
+      "csi_ci95": [
+        0.134497,
+        0.174743
+      ]
+    },
+    "ensemble": {
+      "brier": 0.029465,
+      "bss_vs_climatology": 0.088803,
+      "log_loss": 0.121203,
+      "roc_auc": 0.818845,
+      "pr_auc": 0.228247,
+      "threshold": 0.1375,
+      "pod": 0.309496,
+      "far": 0.739326,
+      "csi": 0.164819,
+      "ets": 0.146382,
+      "ece": 0.002488,
+      "reliability": {
+        "mean_predicted": [
+          0.02319,
+          0.13972,
+          0.23761,
+          0.34355,
+          0.44838,
+          0.54478,
+          0.64841,
+          0.74635,
+          0.84179,
+          0.92821
+        ],
+        "observed_frequency": [
+          0.02197,
+          0.1526,
+          0.26805,
+          0.38247,
+          0.53455,
+          0.625,
+          0.7037,
+          0.8104,
+          0.81481,
+          0.83333
+        ],
+        "count": [
+          729125,
+          34514,
+          10543,
+          2191,
+          1042,
+          704,
+          432,
+          327,
+          108,
+          12
+        ]
+      },
+      "bss_vs_climatology_ci95": [
+        0.071679,
+        0.105029
+      ],
+      "pr_auc_ci95": [
+        0.193445,
+        0.263392
+      ],
+      "csi_ci95": [
+        0.143786,
+        0.1854
+      ]
+    }
+  },
+  "uncalibrated_members": {
+    "logistic_regression": {
+      "brier": 0.030149,
+      "bss_vs_climatology": 0.067674,
+      "log_loss": 0.124499,
+      "roc_auc": 0.812492,
+      "pr_auc": 0.207726,
+      "ece": 0.004487
+    },
+    "random_forest": {
+      "brier": 0.029484,
+      "bss_vs_climatology": 0.088226,
+      "log_loss": 0.121002,
+      "roc_auc": 0.822318,
+      "pr_auc": 0.225853,
+      "ece": 0.001094
+    },
+    "xgboost": {
+      "brier": 0.029782,
+      "bss_vs_climatology": 0.079009,
+      "log_loss": 0.126713,
+      "roc_auc": 0.802064,
+      "pr_auc": 0.213648,
+      "ece": 0.003243
+    }
+  },
+  "per_year": {
+    "2020": {
+      "base_rate": 0.029584,
+      "n_events": 3841,
+      "ensemble": {
+        "brier": 0.025481,
+        "bss_vs_climatology": 0.107305,
+        "pr_auc": 0.241921,
+        "csi": 0.195035
+      },
+      "climatology": {
+        "brier": 0.028544,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.059659,
+        "csi": 0.060116
+      },
+      "persistence": {
+        "brier": 0.027196,
+        "bss_vs_climatology": 0.047225,
+        "pr_auc": 0.08588,
+        "csi": 0.144516
+      }
+    },
+    "2021": {
+      "base_rate": 0.02715,
+      "n_events": 3525,
+      "ensemble": {
+        "brier": 0.024517,
+        "bss_vs_climatology": 0.070341,
+        "pr_auc": 0.163647,
+        "csi": 0.128394
+      },
+      "climatology": {
+        "brier": 0.026372,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.057647,
+        "csi": 0.057398
+      },
+      "persistence": {
+        "brier": 0.02583,
+        "bss_vs_climatology": 0.02056,
+        "pr_auc": 0.056165,
+        "csi": 0.101594
+      }
+    },
+    "2022": {
+      "base_rate": 0.042547,
+      "n_events": 5524,
+      "ensemble": {
+        "brier": 0.03539,
+        "bss_vs_climatology": 0.1117,
+        "pr_auc": 0.277018,
+        "csi": 0.188494
+      },
+      "climatology": {
+        "brier": 0.03984,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.096134,
+        "csi": 0.071109
+      },
+      "persistence": {
+        "brier": 0.038675,
+        "bss_vs_climatology": 0.02924,
+        "pr_auc": 0.10028,
+        "csi": 0.151073
+      }
+    },
+    "2023": {
+      "base_rate": 0.032403,
+      "n_events": 4207,
+      "ensemble": {
+        "brier": 0.027255,
+        "bss_vs_climatology": 0.103812,
+        "pr_auc": 0.265855,
+        "csi": 0.170122
+      },
+      "climatology": {
+        "brier": 0.030413,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.101211,
+        "csi": 0.087422
+      },
+      "persistence": {
+        "brier": 0.029537,
+        "bss_vs_climatology": 0.028788,
+        "pr_auc": 0.094582,
+        "csi": 0.153445
+      }
+    },
+    "2024": {
+      "base_rate": 0.036431,
+      "n_events": 4730,
+      "ensemble": {
+        "brier": 0.031107,
+        "bss_vs_climatology": 0.076891,
+        "pr_auc": 0.24012,
+        "csi": 0.167389
+      },
+      "climatology": {
+        "brier": 0.033699,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.12862,
+        "csi": 0.094247
+      },
+      "persistence": {
+        "brier": 0.03361,
+        "bss_vs_climatology": 0.002622,
+        "pr_auc": 0.084013,
+        "csi": 0.134493
+      }
+    },
+    "2025": {
+      "base_rate": 0.036847,
+      "n_events": 4784,
+      "ensemble": {
+        "brier": 0.033042,
+        "bss_vs_climatology": 0.060115,
+        "pr_auc": 0.167744,
+        "csi": 0.128202
+      },
+      "climatology": {
+        "brier": 0.035156,
+        "bss_vs_climatology": 0.0,
+        "pr_auc": 0.071096,
+        "csi": 0.057917
+      },
+      "persistence": {
+        "brier": 0.034546,
+        "bss_vs_climatology": 0.017344,
+        "pr_auc": 0.070642,
+        "csi": 0.113076
+      }
+    }
+  },
+  "cell_bss_summary": {
+    "median": 0.055802,
+    "fraction_positive": 0.880708,
+    "n_cells": 1073
+  },
+  "quantile_regression": {
+    "quantiles": [
+      0.1,
+      0.5,
+      0.9
+    ],
+    "nominal_coverage": 0.8,
+    "coverage_all_days": 0.855328,
+    "coverage_wet_days_ge1mm": 0.79919,
+    "coverage_event_days": 0.18064,
+    "mean_width_mm": 22.338783,
+    "crossing_rows": 0,
+    "median_mae_mm": 7.673995
+  },
+  "sanity": {
+    "shuffled_target_ensemble": {
+      "bss_vs_climatology": -0.05667,
+      "roc_auc": 0.499725,
+      "pr_auc": 0.034114
+    },
+    "shuffled_target_base_rate": 0.034161,
+    "max_feature_date_lt_target_date": true,
+    "test_years_seen_by_calibration": []
+  },
+  "test_rows": 778998,
+  "test_dates": 726,
+  "base_rates": {
+    "train": 0.030562,
+    "calibration": 0.031908,
+    "test": 0.034161
+  },
+  "thresholds": {
+    "logistic_regression": 0.1367,
+    "random_forest": 0.1487,
+    "xgboost": 0.1364,
+    "ensemble": 0.1375,
+    "climatology": 0.0917,
+    "persistence": 0.2471
+  },
+  "calibration_methods": {
+    "logistic_regression": "isotonic",
+    "random_forest": "isotonic",
+    "xgboost": "isotonic"
+  },
+  "label": "antecedent observed rainfall",
+  "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall",
+  "experiment": "A",
+  "runtime_seconds": {
+    "feature_table": 2.5,
+    "fit": {
+      "logistic_regression": 10.5,
+      "random_forest": 301.6,
+      "xgboost": 44.3,
+      "quantile_regression": 115.7
+    },
+    "total": 751.1
+  },
+  "coverage": {
+    "source": "IMD observed 0.25 deg daily gridded rainfall (Pai et al., 2014)",
+    "years": [
+      2001,
+      2025
+    ],
+    "n_files": 25,
+    "n_days": 9131,
+    "missing_dates": 0,
+    "duplicate_dates": 0,
+    "box_grid": [
+      29,
+      37
+    ],
+    "box_cells": 1073,
+    "box_missing_values": 0,
+    "buffer_grid": [
+      33,
+      41
+    ],
+    "buffer_all_nan_cells": 16,
+    "box_max_mm": 822.1,
+    "jjas_mean_mm_per_day": 8.24,
+    "jjas_fraction_ge_threshold": 0.0313
+  }
+}

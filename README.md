@@ -1,470 +1,158 @@
-<div align="center">
+# MonsoonCast
 
-# MonsoonCast 🌧️
-### A Machine Learning Framework for Extreme Monsoon Rainfall Prediction and Uncertainty Estimation over India
-
-[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Release: v0.3.0](https://img.shields.io/badge/release-v0.3.0-orange.svg)](CITATION.cff)
-[![CI Status](https://img.shields.io/badge/tests-28%20passed-brightgreen.svg)](tests/)
-[![FastAPI](https://img.shields.io/badge/API-Live%20on%20Render-009688.svg)](https://monsooncast-api.onrender.com/docs)
+[![tests](https://github.com/khushaalsrivastava444-cmyk/MonsoonCast/actions/workflows/tests.yml/badge.svg)](https://github.com/khushaalsrivastava444-cmyk/MonsoonCast/actions/workflows/tests.yml)
+[![API on Render](https://img.shields.io/badge/API-Render-009688.svg)](https://monsooncast-api.onrender.com/docs)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://monsooncast-popwidywnbpu3rgwkn5skh.streamlit.app/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-</div>
+MonsoonCast estimates the **calibrated probability that tomorrow's rainfall is ≥ 50 mm** in each
+0.25° cell of the Central India Core Monsoon Zone (18–25°N, 73–82°E; 1,073 cells) during the
+June–September monsoon. It is a B.Tech (AI & DS) project, built to be small enough to explain line by line.
 
----
+Every number in this README comes from **real observations**: IMD 0.25° gridded daily rainfall
+(2001–2025) and, for one experiment, ERA5 reanalysis. There is no synthetic data and no synthetic fallback.
+A small synthetic generator exists only as a test fixture (`src/monsooncast/data/synthetic.py`).
 
-## 1. Project Overview
+> **Note on the 50 mm threshold.** IMD categories are *rather heavy* 35.6–64.4 mm, *heavy* 64.5–115.5 mm,
+> *very heavy* 115.6–204.4 mm. 50 mm is a common research threshold, **not** IMD "heavy rain".
+> Results for 64.5 mm and 115.6 mm are in `reports/sensitivity.md`.
 
-> **MonsoonCast is a machine learning project exploring extreme monsoon rainfall prediction and probabilistic uncertainty estimation over India. It investigates how historical rainfall observations and atmospheric variables can be processed and used with machine learning models and ensemble techniques to estimate the likelihood of extreme rainfall events.**
+## Headline results (test years 2020–2025, used once)
 
-The framework focuses on the **Central India Core Monsoon Zone** (18.0°–25.0°N, 73.0°–82.0°E) during the Indian Summer Monsoon season (June–September; JJAS). It implements an end-to-end, leak-free machine learning workflow:
-- **Strict Chronological Data Splitting:** Isolates training ($\le 2018$), validation (2019–2020), and test partitions (2021–2023) to eliminate temporal lookahead.
-- **Physics-Informed Feature Engineering:** Computes multi-day backward lags, rolling accumulators, 2D mesoscale neighborhood spatial filters, and training-only climatology.
-- **Multi-Model Benchmark:** Evaluates climatological priors, persistence, L2 logistic regression, cost-sensitive Random Forests, gradient-boosted decision trees (XGBoost), and deep neural networks.
-- **Constrained Probabilistic Ensembling:** Optimizes non-negative member weights on held-out validation data and applies post-hoc isotonic calibration.
-- **Uncertainty Quantification:** Estimates empirical ensemble spread, Shannon disagreement entropy, and continuous conditional precipitation prediction intervals via quantile regression.
-- **Dependence-Aware Evaluation:** Implements a **Spatial-Date Block Bootstrap** (5-day synoptic date clusters) to estimate 95% confidence intervals while preserving spatial and temporal correlation.
+778,998 cell-days on 726 issue days; event base rate 3.4%. Brackets are 95% CIs from a spatial-date block
+bootstrap (500 resamples, 5-day blocks, all cells of a day resampled together).
 
----
+| Forecast | BSS vs climatology | PR-AUC | ROC-AUC | CSI | ECE |
+|---|---|---|---|---|---|
+| Smoothed climatology | 0 (reference) | 0.082 | 0.663 | 0.072 | 0.0037 |
+| Persistence (today ≥ 50 mm) | 0.024 [0.012, 0.035] | 0.082 | 0.605 | 0.134 | 0.0035 |
+| **A: ensemble, IMD rainfall only** | **0.089 [0.072, 0.105]** | **0.228 [0.193, 0.263]** | 0.819 | 0.165 [0.144, 0.185] | 0.0025 |
+| B: ensemble, IMD + ERA5 (diagnostic) | 0.100 [0.080, 0.119] | 0.244 [0.204, 0.284] | 0.840 | 0.172 [0.149, 0.196] | 0.0013 |
+| B − A (paired) | +0.011 [0.006, 0.015] | +0.016 [0.008, 0.023] | | +0.008 [0.001, 0.014] | |
 
-## 2. Motivation
+What this means in plain terms:
 
-The Indian Summer Monsoon supplies over 75% of India's annual freshwater replenishment, driving the hydrology, agriculture, and economy of South Asia. However, monsoon precipitation is characterized by severe spatio-temporal variability. Mesoscale convective complexes and synoptic depressions frequently trigger localized extreme downpours ($\ge 50$ mm/day) that cause catastrophic flash floods, landslides, and infrastructure damage.
+1. **The skill is real but modest.** The ensemble beats smoothed climatology by about 9% in Brier score,
+   and it is positive in every test year (per-year BSS 0.06–0.11). At its best threshold it still
+   misses about 70% of events (POD 0.31) and about 74% of its warnings are false alarms.
+2. **The probabilities are well calibrated.** Calibration is fitted on 2017–2019 only. Reliability curves
+   follow the diagonal (ECE < 0.003), so "15%" means about 15%.
+3. **Most of the skill is spatial context plus seasonality.** The top predictors are the cell's
+   climatological event frequency, mean rain over the surrounding 5×5 cells and the domain-mean rain,
+   ahead of the cell's own rain today.
+4. **ERA5 adds a small, significant gain.** This is a *retrospective reanalysis diagnostic*: ERA5 is
+   produced days after real time, so B shows what large-scale fields could add, not an operational forecast.
 
-From a machine learning engineering perspective, extreme monsoon rainfall presents several compelling technical challenges:
-1. **Extreme Class Imbalance:** Extreme events occur on less than 2% of grid-day instances across the monsoon season, making standard loss functions and naive accuracy metrics misleading.
-2. **Spatio-Temporal Autocorrelation:** Weather systems persist across days and span contiguous geographic regions. Standard randomized cross-validation causes severe temporal leakage, producing artificially optimistic evaluations.
-3. **Probability Miscalibration:** Modern high-capacity models (such as gradient-boosted trees and deep networks) frequently exhibit extreme overconfidence for rare positive events, predicting inflated probabilities that do not reflect observed event frequencies.
-4. **Predictive Uncertainty:** Deterministic point forecasts fail to convey operational confidence. Quantifying inter-model spread and continuous prediction intervals provides critical context for risk assessment.
+Full tables (all models, uncalibrated members, B − A, per year, quantile coverage, sanity checks):
+[`reports/results.md`](reports/results.md). Rolling-origin, threshold and lead-time sensitivity:
+[`reports/sensitivity.md`](reports/sensitivity.md).
 
-MonsoonCast was developed to explore these machine learning challenges through a principled, reproducible experimental testbed.
+![skill scores](reports/figures/skill_scores.png)
 
----
+## Data
 
-## 3. Problem Statement
+| Source | Used for | Access |
+|---|---|---|
+| IMD 0.25° gridded daily rainfall (Pai et al., 2014), 2001–2025 | predictors and target | IMD Pune NetCDF files, placed under `DataSet Monssoncast/` (not in git) |
+| ERA5 (Hersbach et al., 2020): msl, tcwv, u850, v850, z500 | Experiment B only | Earthmover public Icechunk/Zarr copy via `scripts/download_era5.py` |
 
-Given historical meteorological observations up to day $t$ across a regular spatial grid over Central India, the objective is to:
+- The raw data are never committed. Set `MONSOONCAST_DATASET_ROOT` (see `.env.example`) or use the default
+  folder `DataSet Monssoncast/` next to the repo.
+- **Day convention.** The IMD value dated D is the 24 h ending 08:30 IST (03 UTC) on D. This was checked
+  against ERA5 hourly precipitation: the correlation peaks (r = 0.97) for the window ending 03 UTC on D
+  (`scripts/check_day_convention.py`).
+- **Causality.** To forecast for day t+1, issued on day t: rain predictors use IMD dated ≤ t; ERA5 uses the
+  UTC day t−1 mean (fully in the past at issue time). Tests enforce both rules.
 
-1. **Binary Extreme Event Forecasting:** Estimate the calibrated probability that 24-hour rainfall $R$ at grid coordinate $s$ on the following day $t+1$ exceeds the operational heavy rainfall threshold:
-   $$Y(s, t+1) = \mathbb{I}(R(s, t+1) \ge \tau), \quad \text{where } \tau = 50.0\text{ mm/day}$$
+## Method (short version; details in [`docs/methodology.md`](docs/methodology.md))
 
-2. **Continuous Prediction Intervals:** Estimate the conditional rainfall quantiles $Q_\alpha(s, t+1)$ for $\alpha \in \{0.10, 0.50, 0.90\}$ to bound next-day precipitation amounts:
-   $$\mathbb{P}\left( Q_{0.10}(s, t+1) \le R(s, t+1) \le Q_{0.90}(s, t+1) \right) \approx 0.80$$
+- **Splits:** train 2001–2016 · calibration 2017–2019 · test 2020–2025. They are non-overlapping and chronological.
+- **Features (17 in A):**
+  - rain today and on the previous 3 days;
+  - 3/7/15-day sums and the 7-day max;
+  - 3×3 and 5×5 neighbourhood mean/max, using a 2-cell buffer outside the box so edge cells see real data;
+  - domain-mean rain today;
+  - smoothed climatology (15-day window, train years only);
+  - day-of-year sin/cos.
+  - B adds the 6 ERA5 fields at the cell.
+- **Models:**
+  - logistic regression, random forest and XGBoost, with no class weights;
+  - each member is calibrated on the calibration years (isotonic regression, or Platt scaling if there are fewer than 500 events);
+  - ensemble = mean of the calibrated members;
+  - the decision threshold maximises CSI on the calibration years.
+- **Baselines:** smoothed climatology and persistence.
+- **Uncertainty:**
+  - spread across members;
+  - XGBoost quantile regression for the 10/50/90% rain amounts, sorted so the quantiles never cross.
+    The 10–90% interval covers 80% of wet days but only 18% of ≥ 50 mm days, so it underestimates extremes.
+- **Evaluation:** Brier score, BSS, log-loss, ROC-AUC, PR-AUC, reliability/ECE, and POD/FAR/CSI/ETS,
+  with block-bootstrap CIs and a shuffled-target sanity check (BSS < 0, AUC 0.50).
 
-3. **Strict Causal Operational Constraint:** All predictors used to forecast conditions on day $t+1$ must be strictly available at forecast issue time $t$. No future observations or uninitialised target-period variables may enter the feature matrix.
-
----
-
-## 4. Project Objectives
-
-- **Zero-Leakage Pipeline:** Build a robust data preparation pipeline enforcing strict calendar alignment, continuous multi-day seasonal buffers, and chronological year-based partitioning.
-- **Diverse Model Architectures:** Implement and systematically compare baseline estimators, regularized linear models, tree-based ensembles, neural networks, and quantile regressors.
-- **Probabilistic Calibration:** Integrate post-hoc calibration techniques (Platt scaling, Isotonic regression) fitted exclusively on validation predictions to eliminate probability distortion.
-- **Ensemble Optimization:** Formulate a constrained quadratic program to determine optimal non-negative ensemble weights based on validation performance.
-- **Comprehensive Verification:** Measure classification discrimination (ROC-AUC, PR-AUC), rare-event contingency scores (POD, FAR, CSI), and probabilistic calibration (Brier Skill Score, ECE) with spatial-date block-bootstrap confidence intervals.
-- **Modular Software Architecture:** Package the framework as an installable Python package supported by a FastAPI inference microservice, an interactive Streamlit analytical dashboard, and an automated test suite.
-
----
-
-## 5. Data Sources
-
-### 5.1 Primary Target Data (IMD Gridded Daily Rainfall)
-- **Source:** India Meteorological Department (IMD) National Climate Center.
-- **Format:** Gridded NetCDF files (`rain` variable, units: mm/day).
-- **Spatial Resolution:** 0.25° regular latitude-longitude grid (~27 km).
-- **Temporal Coverage:** Daily 24-hour accumulated rainfall (08:30 IST to 08:30 IST).
-- **Masking:** Ocean cells and unmonitored border areas are coded with missing value `-999.0` and excluded.
-- **Domain:** Central India Core Monsoon Zone (18.0°–25.0°N, 73.0°–82.0°E).
-
-### 5.2 Atmospheric Reanalysis (ERA5 Mode Extension)
-- **Source:** European Centre for Medium-Range Weather Forecasts (ECMWF) Copernicus Climate Change Service (C3S).
-- **Variables:** Mean Sea Level Pressure (`msl`, hPa), Total Column Water Vapour (`tcwv`, kg/m²), 850 hPa Zonal Wind (`u850`, m/s), 850 hPa Meridional Wind (`v850`, m/s), 500 hPa Geopotential Height (`z500`, gpm).
-- **Operational Classification:** *Retrospective Diagnostic Association.* Because reanalysis assimilation incorporates observations after the fact, these variables serve to explore physical atmospheric relationships offline, rather than an operational real-time forecast.
-
-### 5.3 Deterministic Synthetic Test Fixture
-- To enable immediate local development, automated testing, and CI/CD without requiring multi-gigabyte external downloads, MonsoonCast includes a synthetic generator (`generate_synthetic_monsoon_dataset`) producing physically patterned monsoon rain fields on a 0.50° grid.
-- **Data Governance Policy:** Synthetic fixtures are used strictly for software pipeline verification, causal testing, and integration. Results generated on the synthetic fixture are explicitly documented in `artifacts/experiments/provenance_manifest.json` and must not be cited as empirical atmospheric measurements.
-
----
-
-## 6. System Architecture
-
-```
-monsooncast/
-├── configs/                # Validated YAML experiment configurations
-│   ├── data.yaml           # Spatial bounding (Central India) & temporal scopes
-│   ├── baseline.yaml       # Baselines, tree models, and neural architecture
-│   ├── ensemble.yaml       # Ensemble weights and calibration configuration
-│   └── reanalysis.yaml     # Coupled atmospheric reanalysis experiment
-├── data/
-│   ├── raw/                # Source IMD / ERA5 NetCDF archives or synthetic fixtures
-│   ├── interim/            # Coordinate-aligned spatial subsets
-│   └── processed/          # Parquet feature tables with aligned next-day targets
-├── docs/                   # Technical architecture, methodology, and data dictionary
-├── src/monsooncast/        # Core Python package
-│   ├── config.py           # Configuration parsing & SHA-256 experiment hashing
-│   ├── data/               # NetCDF ingestion, missing-value audits, synthetic generators
-│   ├── features/           # Backward lags, rolling sums, spatial 3x3 filters, climatology
-│   ├── targets/            # Extreme event thresholding and multi-quantile definitions
-│   ├── models/             # Climatology, Persistence, LogReg, RF, XGBoost, PyTorch MLP
-│   ├── calibration/        # Platt scaling and non-parametric isotonic calibrators
-│   ├── evaluation/         # POD, FAR, CSI, BSS, ECE, and Spatial-Date Block Bootstrap
-│   └── visualization/      # Plotly and Matplotlib publication figures
-├── scripts/                # CLI executable pipeline scripts
-│   ├── inspect_data.py     # Meteorological NetCDF inspection and coordinate validation
-│   ├── prepare_data.py     # Feature engineering and chronological partitioning
-│   ├── train.py            # Model fitting, ensemble weighting, and artifact serialization
-│   ├── evaluate.py         # Held-out testing and block-bootstrap CI calculation
-│   ├── analyze_feature_importance.py # Permutation importance and XGBoost gain
-│   ├── sensitivity_analysis.py       # Threshold and sub-regional sensitivity
-│   ├── generate_figures.py # Automated generation of publication-quality PNG figures
-│   └── run_experiment.py   # Master end-to-end pipeline runner
-├── api/                    # FastAPI REST API with Pydantic request/response schemas
-├── app/                    # 3-page interactive Streamlit dashboard
-├── artifacts/              # Serialized models, metrics, and provenance manifest
-└── tests/                  # Pytest automated test suite (27 passing tests)
-```
-
----
-
-## 7. Data Processing Pipeline
-
-```
-Raw NetCDF (IMD / Synthetic) 
-      │
-      ▼
-Spatial Subsetting (18°–25°N, 73°–82°E)
-      │
-      ▼
-Continuous Temporal Buffering (May 15 – Oct 15)
-      │
-      ▼
-Feature Engineering (Lags, Rolling Stats, 3x3 Spatial Filters, DOY Climatology)
-      │
-      ▼
-Target Lead Shift (Shift -1 within year block; target valid strictly in JJAS)
-      │
-      ▼
-Strict Chronological Partitioning:
-├── Train Set (2010–2018): 310,365 samples (Used for model training & climatology)
-├── Val Set   (2019–2020):  68,970 samples (Used for ensemble weights & calibration)
-└── Test Set  (2021–2023): 103,455 samples (Strictly held out for final evaluation)
-```
-
-1. **Spatial Subsetting:** Restricts latitude to [18.0°, 25.0°] and longitude to [73.0°, 82.0°], isolating the core monsoon zone. Ocean grid points are masked out.
-2. **Seasonal Continuity Buffers:** Time series start on May 15 and end on October 15 for each year. This guarantees that June 1 has valid antecedent lags (from late May) and September 30 targets can be evaluated against October 1 observations.
-3. **Year-Bounded Target Alignment:** Lead shifting is grouped strictly by calendar year (`df.groupby('year')`), preventing the end of one season (September 30) from bleeding into the beginning of the next (June 1).
-
----
-
-## 8. Feature Engineering
-
-At simulated issue date $t$, the feature pipeline generates 20 meteorological predictors using strictly antecedent observations:
-
-| Feature Name | Type | Physical Rationale |
-| :--- | :--- | :--- |
-| `rain_current` | Point observation | Precipitation accumulation on forecast issue day $t$. |
-| `rain_lag1`, `rain_lag2`, `rain_lag3`, `rain_lag7` | Backward lags | Captures short-term memory (1–3 days) and weekly synoptic persistence. |
-| `rain_roll_sum3`, `rain_roll_sum7` | Rolling sums | Cumulative soil moisture preconditioning and convective loading. |
-| `rain_roll_max7`, `rain_roll_mean7` | Rolling extrema | Historical storm intensity over the preceding week. |
-| `rain_spatial_mean3x3` | Mesoscale spatial filter | 3x3 grid average capturing surrounding convective organization. |
-| `rain_spatial_max3x3` | Mesoscale spatial filter | Peak rainfall in neighboring cells, detecting organized mesoscale systems. |
-| `climatology_mean` | Historical baseline | Grid-cell DOY mean computed strictly from training seasons ($\le 2018$). |
-| `doy_sin`, `doy_cos` | Cyclical calendar | Harmonic representations of the annual cycle, isolating active/break phases. |
-| `era5_tcwv` *(optional)* | Thermodynamic state | Total Column Water Vapour (atmospheric moisture column loading). |
-| `era5_msl` *(optional)* | Dynamic state | Mean Sea Level Pressure (identifying monsoon trough depressions). |
-| `era5_u850`, `era5_v850`, `era5_wind_speed850` *(optional)* | Kinematic state | Low-level monsoon westerly jet speed and direction. |
-| `era5_z500` *(optional)* | Synoptic state | 500 hPa geopotential height (mid-tropospheric ridges and troughs). |
-
----
-
-## 9. Machine Learning Models
-
-1. **Climatology Baseline:** Estimates the empirical probability of extreme precipitation for each grid cell and day of year based on training seasons.
-2. **Persistence Baseline:** Evaluates next-day probability conditioned on the current day's binary extreme status:
-   $$\mathbb{P}(Y_{t+1}=1 \mid Y_t=1) \quad \text{vs.} \quad \mathbb{P}(Y_{t+1}=1 \mid Y_t=0)$$
-3. **Penalized Logistic Regression:** L2-regularized generalized linear model with balanced class weighting to handle event rarity.
-4. **Random Forest Classifier:** Ensemble of 100 decision trees (max depth 8) with balanced class weights to penalize minority-class false negatives.
-5. **XGBoost Classifier:** Gradient-boosted trees optimized with `scale_pos_weight=5.0` to balance recall and precision on rare extremes.
-6. **PyTorch Tabular MLP:** Neural network architecture with batch normalization, ReLU activations, and Monte Carlo Dropout for epistemic uncertainty sampling.
-7. **XGBoost Quantile Regressors:** Separate gradient-boosted trees trained under the asymmetric pinball loss at $\alpha \in \{0.10, 0.50, 0.90\}$ to output continuous prediction intervals.
-
----
-
-## 10. Ensemble Modelling
-
-MonsoonCast combines individual model probabilities using a **validation-optimized probabilistic ensemble**. Rather than simple averaging, non-negative weights are fitted by minimizing mean squared error on the validation partition:
-
-$$\min_{\mathbf{w}} \sum_{i=1}^{N_{\text{val}}} \left( y_i - \sum_{k=1}^K w_k \hat{p}_{ik} \right)^2 \quad \text{subject to} \quad \sum_{k=1}^K w_k = 1, \quad w_k \ge 0$$
-
-This formulation leverages the complementary strengths of diverse model families (linear boundary, tree bagging, gradient boosting) while preventing overfitting on the training set.
-
----
-
-## 11. Probability Calibration and Uncertainty Estimation
-
-### 11.1 Isotonic Probability Calibration
-Raw model outputs from decision trees and neural networks frequently suffer from poor calibration on rare events. We fit non-parametric **Isotonic Regression** strictly on validation set predictions:
-$$\min_{m} \sum_{i=1}^{N_{\text{val}}} \left( y_i - m(\hat{p}_i) \right)^2 \quad \text{subject to } m(a) \le m(b) \text{ whenever } a \le b$$
-Post-hoc isotonic calibration reduces Expected Calibration Error (ECE) from $> 0.30$ to **0.001**, ensuring predicted probabilities match observed event frequencies.
-
-### 11.2 Uncertainty Quantification
-- **Empirical Ensemble Spread ($\sigma_{\text{ens}}$):** Standard deviation across ensemble member probabilities:
-  $$\sigma_{\text{ens}} = \sqrt{\frac{1}{K}\sum_{k=1}^K (p_k - \bar{p})^2}$$
-  Serves as an empirical metric of model disagreement, signaling elevated sensitivity during chaotic convective situations.
-- **Consensus Entropy ($H$):** Shannon entropy of the calibrated consensus forecast:
-  $$H(p) = -p \log_2(p) - (1-p) \log_2(1-p)$$
-- **Quantile Prediction Intervals:** Evaluated via Prediction Interval Coverage Probability (PICP) and Mean Prediction Interval Width (MPIW) between the 10th and 90th percentiles.
-
----
-
-## 12. Evaluation Metrics
-
-Model performance is evaluated across three complementary verification dimensions:
-
-1. **Rare-Event Contingency Metrics:**
-   - $\text{POD} = \frac{\text{TP}}{\text{TP} + \text{FN}}$ (Probability of Detection / Recall)
-   - $\text{FAR} = \frac{\text{FP}}{\text{TP} + \text{FP}}$ (False Alarm Ratio)
-   - $\text{CSI} = \frac{\text{TP}}{\text{TP} + \text{FP} + \text{FN}}$ (Critical Success Index / Threat Score)
-2. **Probabilistic & Discrimination Metrics:**
-   - Precision-Recall AUC (PR-AUC) and ROC-AUC
-   - Brier Score (BS) and Brier Skill Score relative to climatology ($\text{BSS} = 1 - \frac{\text{BS}}{\text{BS}_{\text{clim}}}$)
-   - Expected Calibration Error (ECE)
-3. **Spatial-Date Block Bootstrap:**
-   To account for spatial and temporal autocorrelation across monsoon storms, confidence intervals are computed by resampling 5-day continuous synoptic date blocks with replacement ($B = 500$). All 285 spatial grid cells for each sampled date are kept together, preserving physical cross-sectional dependence.
-
----
-
-## 13. Installation and Setup
-
-### Prerequisites
-- Python 3.11 or 3.12
-- Git
-
-### Quickstart
+## Quick start
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/khushaalsrivastava444-cmyk/MonsoonCast.git
-cd MonsoonCast
+pip install -e ".[dev]"                      # add ",era5" to download ERA5
+python scripts/run_experiment.py --experiment A   # about 13 min; writes artifacts/experiment_A/
+python scripts/download_era5.py              # optional, about 110 MB, resumable
+python scripts/run_experiment.py --experiment B
+python scripts/make_report.py                # reports/results.md + figures
+python scripts/sensitivity.py                # reports/sensitivity.md
+python scripts/explain.py --experiment A     # SHAP summary
+python scripts/build_serving.py              # artifacts/serving/ (used by API and app)
 
-# 2. Create and activate a virtual environment
-python -m venv .venv
-# On Windows PowerShell:
-.venv\Scripts\Activate.ps1
-# On Linux/macOS:
-source .venv/bin/activate
-
-# 3. Install dependencies and the monsooncast package in editable mode
-pip install -r requirements.txt
-pip install -e .
+pytest                                       # real-data tests auto-skip without the data
+ruff check src tests api app scripts
 ```
 
----
+Configuration lives in two files: `configs/data.yaml` (paths, domain, splits, target) and
+`configs/experiment.yaml` (features, model hyperparameters, calibration, evaluation, experiments A/B).
 
-## 14. Project Structure
+## App and API
 
-```
-MonsoonCast/
-├── configs/                # Configuration specifications (YAML)
-│   ├── data.yaml           # Spatial bounds, temporal splits, target threshold
-│   ├── baseline.yaml       # Baselines, tree models, and neural network parameters
-│   ├── ensemble.yaml       # Weighting schemes and calibration methods
-│   └── reanalysis.yaml     # Coupled reanalysis experiment setup
-├── data/
-│   ├── raw/                # Source meteorological data and test fixtures
-│   ├── interim/            # Coordinate-standardized intermediate arrays
-│   └── processed/          # Parquet feature datasets (train, val, test)
-├── docs/                   # Methodological and architectural documentation
-│   ├── architecture.md     # In-depth system design & dataflow
-│   ├── data_dictionary.md  # Detailed feature specifications & units
-│   ├── methodology.md      # Mathematical formulation of models & calibration
-│   └── limitations.md      # Known constraints & scientific boundaries
-├── src/monsooncast/        # Core package source code
-│   ├── config.py           # Configuration parsing & validation
-│   ├── data/               # NetCDF loaders and synthetic generators
-│   ├── features/           # Lagging, rolling statistics, spatial filtering
-│   ├── targets/            # Target creation & lead-time shifting
-│   ├── models/             # Implementations of baselines, trees, and neural nets
-│   ├── calibration/        # Platt scaling & Isotonic regression
-│   ├── evaluation/         # Contingency metrics, reliability, & block bootstrap
-│   └── visualization/      # Spatial mapping and diagnostic plotting
-├── scripts/                # Command-line execution tools
-│   ├── inspect_data.py     # Check dataset health and spatial bounds
-│   ├── prepare_data.py     # Generate feature tables and chronological splits
-│   ├── train.py            # Train models and calibrate ensemble
-│   ├── evaluate.py         # Calculate benchmark scores & bootstrap CIs
-│   ├── analyze_feature_importance.py # Permutation feature rankings
-│   ├── sensitivity_analysis.py       # Multi-threshold & regional evaluation
-│   ├── generate_figures.py # Create 7 publication-quality PNG figures
-│   └── run_experiment.py   # Master end-to-end pipeline runner
-├── api/                    # Programmatic serving via FastAPI
-│   └── main.py             # REST endpoints for event probabilities & quantiles
-├── app/                    # Web-based analytical dashboard via Streamlit
-│   ├── streamlit_app.py    # Main landing page & pipeline health monitor
-│   └── pages/
-│       ├── 1_Rainfall_Explorer.py     # Spatial map & climatology browser
-│       ├── 2_Model_Comparison.py      # Verification tables & sensitivity tabs
-│       └── 3_Uncertainty_Analysis.py  # Reliability curves & ensemble spread
-├── artifacts/              # Generated outputs (models, metrics, manifest)
-│   ├── models/             # Serialized joblib model weights
-│   ├── metrics/            # Evaluation results & reliability curves (JSON)
-│   └── experiments/        # Formal provenance manifest
-├── reports/
-│   ├── figures/            # 7 generated scientific publication figures (PNG)
-│   └── research_report.md  # Detailed benchmark report
-└── tests/                  # Automated unit, integration, and causal test suite
-```
+Both read only `artifacts/serving/`, which is committed (every file is under 10 MB). Each shows its
+provenance: data source, experiment, splits and training date.
 
----
-
-## 15. Usage Instructions
-
-### 15.1 Running the End-to-End Pipeline
+- **Streamlit** ([live](https://monsooncast-popwidywnbpu3rgwkn5skh.streamlit.app/), or locally with
+  `streamlit run app/streamlit_app.py`):
+  - test-day map explorer with a date picker;
+  - A vs B comparison;
+  - reliability and uncertainty.
+- **FastAPI** ([live docs](https://monsooncast-api.onrender.com/docs), or locally with `uvicorn api.main:app`):
+  - `GET /health` returns the status and provenance;
+  - `POST /predict` takes feature dicts. `rain_d0` is required. Missing features are filled with training
+    medians, and the response lists which ones were filled. Unknown features and impossible values return 422.
 
 ```bash
-# Step 1: Inspect raw data or generate test fixture
-python scripts/inspect_data.py
-
-# Step 2: Extract features and create chronological splits
-python scripts/prepare_data.py --config configs/data.yaml --include-era5
-
-# Step 3: Train all models and calibrate ensemble
-python scripts/train.py --config configs/reanalysis.yaml
-
-# Step 4: Evaluate on held-out test data with Spatial-Date Block Bootstrap CIs
-python scripts/evaluate.py
-
-# Step 5: Compute permutation feature importance
-python scripts/analyze_feature_importance.py
-
-# Step 6: Run multi-threshold and sub-regional sensitivity analysis
-python scripts/sensitivity_analysis.py
-
-# Step 7: Generate scientific diagnostic figures in reports/figures/
-python scripts/generate_figures.py
+curl -X POST localhost:8000/predict -H "Content-Type: application/json" \
+     -d '{"samples": [{"rain_d0": 80, "nbr5_mean": 40, "rain_sum3d": 120}]}'
 ```
 
-Alternatively, execute the complete pipeline in a single command:
-```bash
-python scripts/run_experiment.py --config configs/reanalysis.yaml
+## Repository layout
+
+```
+configs/        data.yaml, experiment.yaml
+src/monsooncast config.py, data/ (imd, era5, synthetic fixture), features.py, models.py, metrics.py, pipeline.py
+scripts/        run_experiment, download_era5, check_day_convention, make_report, sensitivity, explain, build_serving
+api/  app/      FastAPI service and Streamlit app
+tests/          unit tests on a synthetic fixture + real-data tests that skip without the data
+reports/        results.md/json, sensitivity.md/json, figures/
+docs/           methodology, limitations, data dictionary
 ```
 
-### 15.2 Interactive Streamlit Dashboard
+## Limitations
 
-- **Live Cloud Demo:** [monsooncast-popwidywnbpu3rgwkn5skh.streamlit.app](https://monsooncast-popwidywnbpu3rgwkn5skh.streamlit.app/)
-- **Run locally:**
-```bash
-streamlit run app/streamlit_app.py
-```
-Open `http://localhost:8501` to explore:
-- **Rainfall Explorer:** Spatio-temporal rainfall maps with OpenStreetMap and clean vector basemaps (no API key required).
-- **Model Comparison:** Interactive metric tables, ROC/PR curves, predictor importance, and sensitivity analyses.
-- **Uncertainty Analysis:** Reliability diagrams, Expected Calibration Error (ECE), and quantile prediction intervals.
+See [`docs/limitations.md`](docs/limitations.md). In short:
+- next-day skill from rainfall history alone is limited;
+- 0.25° cells smooth out convective extremes;
+- the test period is only 6 seasons;
+- the rain-amount intervals under-cover extreme days;
+- Experiment B is not real-time.
 
-### 15.3 Programmatic FastAPI Service
+## Credits and citation
 
-- **Live Cloud Endpoint:** [monsooncast-api.onrender.com/docs](https://monsooncast-api.onrender.com/docs)
-- **Run locally:**
-```bash
-uvicorn api.main:app --reload --port 8000
-```
-Interactive OpenAPI documentation is available at `http://localhost:8000/docs` (or `/docs` on the live hosted URL).
+- IMD gridded rainfall: Pai, D. S. et al. (2014), *MAUSAM* 65(1), 1–18.
+- ERA5: Hersbach, H. et al. (2020), *Q. J. R. Meteorol. Soc.* 146, 1999–2049. It contains modified
+  Copernicus Climate Change Service information. Access is via the Earthmover public ERA5 Icechunk store;
+  the Planette ERA5 Zarr archive was evaluated as an alternative.
 
-**Example Prediction Request:**
-```bash
-curl -X POST "http://localhost:8000/predict/event-probability" \
-     -H "Content-Type: application/json" \
-     -d '{
-       "model_name": "ensemble",
-       "samples": [{
-         "lat": 21.0,
-         "lon": 77.0,
-         "doy": 205,
-         "rain_current": 42.5,
-         "rain_lag1": 31.0,
-         "rain_lag2": 15.2,
-         "rain_lag3": 5.0,
-         "rain_lag7": 0.0,
-         "rain_roll_sum3": 88.7,
-         "rain_roll_sum7": 112.4,
-         "rain_roll_max7": 42.5,
-         "rain_roll_mean7": 16.05,
-         "rain_spatial_mean3x3": 38.2,
-         "rain_spatial_max3x3": 55.0,
-         "climatology_mean": 12.8
-       }]
-     }'
-```
-
-### 15.4 Running the Test Suite
-
-```bash
-pytest tests/ -v
-ruff check src/ scripts/ tests/ api/ app/
-```
-
----
-
-## 16. Current Development Status
-
-> [!IMPORTANT]
-> **Data Provenance & Validation Status:**  
-> The quantitative metrics presented below represent a **Provisional Benchmark on the Synthetic Validation Fixture (0.50° Grid)** ($N = 103,455$ grid-day instances across held-out test seasons 2021–2023; extreme event prevalence = $1.75\%$).  
-> These numbers rigorously verify software pipeline integrity, causal time alignment (no seasonal boundary bleeding), and probability calibration mechanics. They must **not** be cited as empirical atmospheric observations until rerun against archived IMD 0.25° NetCDF files. Provenance details are formalized in `artifacts/experiments/provenance_manifest.json`.
-
-Evaluated on held-out test seasons (2021–2023; $N = 103,455$ grid-day instances: 285 grid cells $\times$ 121 valid issue days per season $\times$ 3 test seasons; extreme event frequency = $1.75\%$). Operational decision thresholds are tuned strictly on the validation partition to eliminate data leakage. All confidence intervals are computed via **Spatial-Date Block Bootstrap** (5-day synoptic date clusters):
-
-| Model Architecture | PR-AUC | ROC-AUC | POD (Recall) | FAR (False Alarm) | CSI [95% CI] | BSS (vs Clim) | ECE |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Seasonal Climatology** | 0.0481 | 0.6142 | 0.121 | 0.914 | 0.053 [0.04–0.06] | +0.000 (Ref) | 0.023 |
-| **Lag-1 Persistence** | 0.0592 | 0.5170 | 0.051 | 0.949 | 0.026 [0.02–0.03] | +0.067 | 0.000 |
-| **Logistic Regression** | 0.0679 | 0.7866 | 0.263 | 0.911 | 0.071 [0.06–0.08] | -9.339 | 0.360 |
-| **Random Forest** | 0.0638 | 0.7815 | 0.309 | 0.913 | 0.073 [0.07–0.08] | -8.115 | 0.334 |
-| **XGBoost Classifier** | 0.0667 | 0.7833 | 0.244 | 0.909 | 0.071 [0.06–0.08] | -0.259 | 0.057 |
-| **PyTorch Tabular MLP** | 0.0667 | 0.7870 | 0.252 | 0.910 | 0.071 [0.06–0.08] | -9.724 | 0.359 |
-| **Calibrated Ensemble** | **0.0673** | **0.7817** | **0.361** | **0.919** | **0.071 [0.07–0.08]** | **+0.088** | **0.001** |
-
-### Key Quantile Interval Results:
-- **Nominal Interval:** 80% (10th to 90th percentile)
-- **Empirical Coverage (PICP):** **79.4%**
-- **Mean Prediction Interval Width (MPIW):** **24.8 mm**
-
----
-
-## 17. Limitations and Future Improvements
-
-### Technical & Methodological Limitations
-1. **Spatial Resolution Limits:** A 0.25° or 0.50° grid averages rainfall over roughly 25–50 km cells. It cannot resolve highly localized convective cloudbursts (< 5 km) or micro-scale terrain interactions.
-2. **Land-Only Coverage:** IMD observational products cover terrestrial India. Oceanic convective genesis over the Bay of Bengal and Arabian Sea remains unobserved in rainfall-only models.
-3. **Severe Class Imbalance:** Tail events ($\ge 50$ mm/day) constitute $< 2\%$ of samples, limiting the statistical power of standard classification thresholds and requiring careful metric reporting.
-4. **Diagnostic vs. Real-Time Availability:** Coupled ERA5 atmospheric variables provide valuable physical diagnostic insights but are not operational real-time forecast inputs due to reanalysis data assimilation latency.
-
-### Planned Enhancements
-- **Operational NWP Ingestion:** Ingest archived numerical weather prediction ensemble forecasts (IMD GFS / ECMWF TIGGE) initialized prior to issue time to explore true dynamical-statistical post-processing.
-- **Remote Sensing Integration:** Ingest Doppler Weather Radar (DWR) reflectivity and INSAT-3D/3DR geostationary infrared brightness temperatures to capture real-time convective cloud development.
-- **Graph Neural Networks (GNNs):** Model spatial atmospheric teleconnections across Central India using spatio-temporal graph convolutional networks.
-
----
-
-## Citation & Attribution
-
-If you find MonsoonCast useful in your research or personal projects, please cite:
-
-```bibtex
-@software{srivastava2026monsooncast,
-  author       = {Khushaal Srivastava},
-  title        = {{MonsoonCast: A Machine Learning Framework for Extreme Monsoon Rainfall Prediction and Uncertainty Estimation over India}},
-  month        = feb,
-  year         = 2026,
-  version      = {0.3.0},
-  url          = {https://github.com/khushaalsrivastava444-cmyk/MonsoonCast}
-}
-```
-
----
-
-## License
-
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.
+See [`CITATION.cff`](CITATION.cff) to cite this software. MIT licence.
