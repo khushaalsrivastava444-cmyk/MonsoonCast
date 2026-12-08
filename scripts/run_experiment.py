@@ -1,132 +1,104 @@
-"""Master experiment runner for MonsoonCast.
+"""Run one experiment end-to-end on REAL data: features -> train -> calibrate -> evaluate on test.
 
-Runs end-to-end pipeline:
-1. Prepare features and chronological splits
-2. Train baselines, classical ML models, and calibrated ensemble
-3. Evaluate on held-out test data with bootstrap confidence intervals
-4. Register experiment manifest in artifacts/experiments/
+    python scripts/run_experiment.py --experiment A     # IMD antecedent rainfall only
+    python scripts/run_experiment.py --experiment B     # + ERA5 (needs scripts/download_era5.py first)
 
-Usage:
-    python scripts/run_experiment.py [--config configs/observational_era5.yaml]
+Outputs (artifacts/experiment_<X>/):
+    model_bundle.joblib      models, calibrators, thresholds, features, medians, provenance, data manifest
+    results.json             test-year scores with 95% bootstrap CIs, per-year scores, sanity checks
+    feature_importance.json  permutation importance (calibration years) + XGBoost gain
+    bootstrap_samples.npz    bootstrap distributions (used for B - A differences)
+    test_predictions.parquet slim test-period predictions (used by the app and figures)
+    cell_bss.csv             ensemble BSS vs climatology per grid cell
 """
 
+from __future__ import annotations
+
 import argparse
-import datetime
 import json
 import logging
-import subprocess
-import sys
-from pathlib import Path
+import time
 
-# Add src to path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
+import joblib
+import numpy as np
+import pandas as pd
 
-from monsooncast.config import load_config
+from monsooncast.config import load_data_config, load_experiment_config
+from monsooncast.pipeline import evaluate, feature_importance, prepare_features, split, train
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("run_experiment")
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Run end-to-end MonsoonCast experiment.")
-    parser.add_argument("--config", type=str, default="configs/baseline.yaml", help="Path to config YAML")
-    parser.add_argument("--dataset-root", type=str, default=None, help="Optional override for external dataset root")
-    parser.add_argument("--refresh-era5", action="store_true", help="Re-fetch cached ERA5 slices from Icechunk")
+def to_json(obj):
+    if isinstance(obj, dict):
+        return {str(k): to_json(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [to_json(v) for v in obj]
+    if isinstance(obj, (np.floating, float)):
+        return None if np.isnan(obj) else round(float(obj), 6)
+    if isinstance(obj, np.integer):
+        return int(obj)
+    return obj
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--experiment", default="A")
+    parser.add_argument("--data-config", default="configs/data.yaml")
+    parser.add_argument("--experiment-config", default="configs/experiment.yaml")
+    parser.add_argument("--dataset-root", default=None)
     args = parser.parse_args()
 
-    cfg = load_config(args.config)
-    exp_id = f"{cfg.id}_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}"
-    exp_dir = Path("artifacts/experiments")
-    exp_dir.mkdir(parents=True, exist_ok=True)
+    data_cfg = load_data_config(args.data_config)
+    exp_cfg = load_experiment_config(args.experiment_config, args.experiment)
+    out = exp_cfg.run_dir
+    out.mkdir(parents=True, exist_ok=True)
+    t_start = time.time()
 
-    proc_dir = Path(cfg.processed_dir or (cfg.data.processed_dir if cfg.data else "data/processed"))
-    art_dir = Path(cfg.artifacts_dir or "artifacts/models")
-    metrics_dir = Path(cfg.metrics_dir or "artifacts/metrics")
+    df, clim, info = prepare_features(data_cfg, exp_cfg, args.dataset_root)
+    logger.info(f"Features ready ({info['feature_build_seconds']}s for the feature table).")
 
-    logger.info(f"Starting MonsoonCast Experiment: {exp_id} (mode={cfg.mode})")
-    logger.info(f"Configuration Hash: {cfg.compute_hash()}")
+    bundle = train(df, clim, data_cfg, exp_cfg, info)
+    bundle["coverage"] = info["coverage"]
+    joblib.dump(bundle, out / "model_bundle.joblib", compress=3)
 
-    # Step 1: Prepare Data
-    logger.info(">>> Step 1/3: Preparing data and chronological partitions...")
-    cmd_prep = [
-        sys.executable,
-        "scripts/prepare_data.py",
-        "--config",
-        cfg.data_config_path,
-        "--mode",
-        cfg.mode,
-    ]
-    if args.dataset_root:
-        cmd_prep.extend(["--dataset-root", args.dataset_root])
-    if getattr(cfg.features, "include_reanalysis_predictors", False):
-        logger.info("Atmospheric reanalysis enabled in config; including ERA5 predictors.")
-        cmd_prep.append("--include-era5")
-    if args.refresh_era5:
-        cmd_prep.append("--refresh-era5")
-    subprocess.run(cmd_prep, check=True)
+    importance = feature_importance(bundle, split(df, data_cfg)["calibration"], exp_cfg.evaluation.permutation_rows, exp_cfg.seed)
+    (out / "feature_importance.json").write_text(json.dumps(to_json(importance), indent=2))
 
-    # Step 2: Train Models
-    logger.info(">>> Step 2/3: Training models and calibrating ensemble...")
-    cmd_train = [
-        sys.executable,
-        "scripts/train.py",
-        "--config",
-        args.config,
-        "--processed-dir",
-        str(proc_dir),
-        "--artifacts-dir",
-        str(art_dir),
-    ]
-    subprocess.run(cmd_train, check=True)
+    results, extras = evaluate(bundle, df, data_cfg, exp_cfg)
+    results["runtime_seconds"] = {"feature_table": info["feature_build_seconds"], "fit": bundle["fit_seconds"], "total": round(time.time() - t_start, 1)}
+    results["coverage"] = info["coverage"]
+    (out / "results.json").write_text(json.dumps(to_json(results), indent=2))
 
-    # Step 3: Evaluate Models
-    logger.info(">>> Step 3/3: Evaluating models on held-out test set...")
-    cmd_eval = [
-        sys.executable,
-        "scripts/evaluate.py",
-        "--artifacts-dir",
-        str(art_dir),
-        "--test-data",
-        str(proc_dir / "test.parquet"),
-        "--output-dir",
-        str(metrics_dir),
-    ]
-    subprocess.run(cmd_eval, check=True)
+    np.savez_compressed(
+        out / "bootstrap_samples.npz",
+        dates=extras["boot_dates"].astype("datetime64[D]").astype(str),
+        **{f"{model}__{metric}": s for model, d in extras["boot_samples"].items() for metric, s in d.items()},
+    )
+    test, preds = extras["test"], extras["preds"]
+    slim = pd.DataFrame({
+        "date": test["date"].values.astype("datetime64[D]"),
+        "lat": test["lat"].values,
+        "lon": test["lon"].values,
+        "rain_d0": test["rain_d0"].values,
+        "target_rain": test["target_rain"].values,
+        "p_ensemble": preds["calibrated"]["ensemble"].astype(np.float32),
+        "p_climatology": preds["calibrated"]["climatology"].astype(np.float32),
+        "spread": preds["spread"]["ensemble"].astype(np.float32),
+    })
+    if bundle.get("quantile_model") is not None:
+        q = bundle["quantile_model"].predict(test[bundle["features"]]).astype(np.float32)
+        slim["q10"], slim["q50"], slim["q90"] = q[:, 0], q[:, 1], q[:, -1]
+    slim.to_parquet(out / "test_predictions.parquet", index=False)
+    extras["cell_bss"].to_csv(out / "cell_bss.csv", index=False)
 
-    # Record experiment registry
-    results_file = metrics_dir / "evaluation_results.json"
-    metrics_summary = {}
-    if results_file.exists():
-        with open(results_file, "r", encoding="utf-8") as f:
-            metrics_summary = json.load(f)
-
-    coverage_file = proc_dir / "data_coverage_report.json"
-    provenance_summary = {}
-    if coverage_file.exists():
-        with open(coverage_file, "r", encoding="utf-8") as f:
-            provenance_summary = json.load(f).get("provenance", {})
-
-    manifest = {
-        "experiment_id": exp_id,
-        "timestamp": datetime.datetime.now().isoformat(),
-        "mode": cfg.mode,
-        "config_hash": cfg.compute_hash(),
-        "config_path": args.config,
-        "seed": cfg.seed,
-        "train_years": cfg.data.temporal_scope.train_years if cfg.data else [],
-        "val_years": cfg.data.temporal_scope.val_years if cfg.data else [],
-        "test_years": cfg.data.temporal_scope.test_years if cfg.data else [],
-        "threshold": cfg.data.target.default_threshold if cfg.data else 50.0,
-        "provenance": provenance_summary,
-        "metrics_summary": metrics_summary,
-        "model_artifact": str(art_dir / "monsooncast_models.joblib"),
-    }
-
-    manifest_path = exp_dir / f"{exp_id}.json"
-    with open(manifest_path, "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
-
-    logger.info(f"Experiment {exp_id} successfully registered at {manifest_path}")
+    ens = results["calibrated"]["ensemble"]
+    logger.info(
+        f"Experiment {exp_cfg.name} done in {time.time() - t_start:.0f}s. Ensemble test: "
+        f"BSS={ens['bss_vs_climatology']:.3f} {np.round(ens['bss_vs_climatology_ci95'], 3).tolist()}, "
+        f"PR-AUC={ens['pr_auc']:.3f}, CSI={ens['csi']:.3f}"
+    )
 
 
 if __name__ == "__main__":

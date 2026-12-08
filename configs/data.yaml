@@ -1,34 +1,46 @@
-# Data Pipeline Configuration (Synthetic Validation Mode)
-data:
-  mode: "synthetic"
-  raw_dir: "data/raw"
-  interim_dir: "data/interim"
-  processed_dir: "data/processed"
-  
-  # IMD Rainfall settings
-  imd:
-    file_pattern: "data/raw/imd/rainfall_*.nc"
-    var_name: "rain"
-    fill_value: -999.0
-    units: "mm/day"
-    
-  # Spatial domain: Central India Core Monsoon Zone
-  spatial_bounds:
-    lat_min: 18.0
-    lat_max: 25.0
-    lon_min: 73.0
-    lon_max: 82.0
-    
-  # Temporal scope: Summer Monsoon (June to September)
-  temporal_scope:
-    monsoon_months: [6, 7, 8, 9]
-    train_years: [2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018]
-    val_years: [2019, 2020]
-    test_years: [2021, 2022, 2023]
-    
-  # Extreme event definition
-  target:
-    lead_days: 1
-    default_threshold: 50.0  # mm/day (IMD Heavy Rainfall definition)
-    threshold_options: [35.5, 50.0, 64.5, 100.0]
-    percentile_threshold: 95.0
+# MonsoonCast data configuration (real data only).
+#
+# Raw data lives OUTSIDE git. Location: --dataset-root flag > MONSOONCAST_DATASET_ROOT env var
+# > dataset_root below (relative paths are taken from the repository root).
+dataset_root: "DataSet Monssoncast"
+processed_dir: "data/processed"
+
+# Central India Core Monsoon Zone on the IMD 0.25 deg grid: 29 x 37 = 1,073 cells.
+domain:
+  lat_min: 18.0
+  lat_max: 25.0
+  lon_min: 73.0
+  lon_max: 82.0
+  resolution: 0.25
+  buffer_cells: 2          # 0.5 deg loaded around the box so 3x3 / 5x5 neighbourhoods use real neighbours
+
+season_months: [6, 7, 8, 9]   # JJAS: both issue day t and target day t+1 must fall in these months
+
+# IMD daily gridded rainfall 0.25 deg (Pai et al., 2014), one file per year.
+imd:
+  subdir: "IMD"
+  filename_template: "RF25_ind{year}_rfp25.nc"
+  fill_value: -999.0
+
+# ERA5 daily (UTC-day) means saved by scripts/download_era5.py (Experiment B only).
+era5:
+  subdir: "ERA5"
+  filename_template: "era5_daily_{year}.nc"
+  bucket: "earthmover-icechunk-era5"
+  prefix: "icechunkV2"
+  region: "us-east-1"
+  months: [5, 6, 7, 8, 9, 10]
+  lat_range: [17.0, 26.0]     # box + 1 deg buffer
+  lon_range: [72.0, 83.0]
+
+# Chronological year splits (inclusive). Calibrators, thresholds and any weights see ONLY calibration years.
+splits:
+  train: [2001, 2016]
+  calibration: [2017, 2019]
+  test: [2020, 2025]
+
+target:
+  # 50 mm/day: a common "heavy rainfall" threshold in the literature. Note IMD's own categories are
+  # rather heavy 35.6-64.4, heavy 64.5-115.5, very heavy 115.6-204.4 mm/day (see docs/methodology.md).
+  threshold_mm: 50.0
+  lead_days: 1

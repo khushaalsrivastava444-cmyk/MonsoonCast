@@ -1,132 +1,60 @@
-"""Integration tests for FastAPI endpoints."""
+"""API tests on a bundle trained from the synthetic fixture (no real data needed)."""
 
+from __future__ import annotations
+
+import joblib
+import pytest
 from fastapi.testclient import TestClient
 
-from api.main import app
-
-client = TestClient(app)
-
-
-def test_api_root():
-    """Verify root endpoint returns HTTP 200 and welcome documentation info."""
-    response = client.get("/")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["project"] == "MonsoonCast API"
-    assert data["status"] == "online"
-    assert "docs_url" in data
+import api.main as api
+from monsooncast.pipeline import prepare_features, train
 
 
-def test_api_health():
-    """Verify /health endpoint returns HTTP 200 and healthy status."""
-    response = client.get("/health")
-    assert response.status_code == 200
-    data = response.json()
-    assert data["status"] == "healthy"
-    assert data["service"] == "MonsoonCast Research API"
-    assert data["release_date"] == "2026-02-23"
+@pytest.fixture()
+def client(tmp_path, monkeypatch, data_cfg, exp_cfg):
+    df, clim, info = prepare_features(data_cfg, exp_cfg)
+    bundle = train(df, clim, data_cfg, exp_cfg, info)
+    path = tmp_path / "model_bundle.joblib"
+    joblib.dump(bundle, path)
+    monkeypatch.setattr(api, "BUNDLE_PATH", path)
+    api.bundle.cache_clear()
+    yield TestClient(api.app)
+    api.bundle.cache_clear()
 
 
-def test_api_metadata():
-    """Verify /metadata endpoint returns domain coordinates, resolution, and data provenance."""
-    response = client.get("/metadata")
-    assert response.status_code == 200
-    data = response.json()
-    assert "domain" in data
-    assert data["domain"]["name"] == "Central India Core Monsoon Zone"
-    assert "resolution_deg" in data["domain"]
-    assert "provenance" in data
-    assert "is_synthetic" in data["provenance"]
-    assert "disclaimer" in data["provenance"]
-    assert "supported_models" in data
-    assert "ensemble" in data["supported_models"]
+def test_health_reports_provenance_from_bundle(client):
+    r = client.get("/health").json()
+    assert r["status"] == "ok"
+    assert r["provenance"]["data_source"].startswith("IMD observed")
+    assert r["provenance"]["splits"]["test"] == [2005, 2006]
 
 
-def test_api_rejects_missing_required_features():
-    """Verify API returns HTTP 422 when required meteorological predictors are missing."""
-    invalid_payload = {
-        "samples": [
-            {
-                "lat": 21.0,
-                "lon": 78.0,
-                "doy": 200,
-                # Missing rain_current, rain_lag1, etc.
-            }
-        ],
-        "model_name": "ensemble",
-    }
-    response = client.post("/predict/event-probability", json=invalid_payload)
-    assert response.status_code == 422
+def test_predict_imputes_training_medians_and_reports_them(client):
+    info = client.get("/info").json()
+    r = client.post("/predict", json={"samples": [{"rain_d0": 80.0, "rain_d1": 40.0}, {"rain_d0": 0.0}]})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["probability"]) == 2 and all(0 <= p <= 1 for p in body["probability"])
+    assert "rain_sum7d" in body["imputed_with_training_median"][0]
+    assert "rain_d0" not in body["imputed_with_training_median"][1]
+    assert set(info["features"]) >= {"rain_d0", "clim_event_freq"}
+    q = body["rain_quantiles_mm"]
+    assert all(a <= b <= c for a, b, c in zip(q["q10"], q["q50"], q["q90"]))
 
 
-def test_api_experiments():
-    """Verify /experiments endpoint returns experiment list."""
-    response = client.get("/experiments")
-    assert response.status_code == 200
-    assert "experiments" in response.json()
+@pytest.mark.parametrize("sample, status", [
+    ({"rain_d1": 1.0}, 422),               # rain_d0 required
+    ({"rain_d0": -5.0}, 422),              # negative rain
+    ({"rain_d0": 1.0, "bogus": 2.0}, 422),  # unknown feature
+    ({"rain_d0": 1.0, "doy_sin": 3.0}, 422),
+])
+def test_predict_rejects_invalid_input(client, sample, status):
+    assert client.post("/predict", json={"samples": [sample]}).status_code == status
 
 
-def test_api_predict_event_probability():
-    """Verify /predict/event-probability returns calibrated probability and uncertainty."""
-    sample_payload = {
-        "samples": [
-            {
-                "lat": 21.0,
-                "lon": 78.0,
-                "doy": 200,
-                "rain_current": 35.0,
-                "rain_lag1": 20.0,
-                "rain_lag2": 15.0,
-                "rain_lag3": 10.0,
-                "rain_lag7": 5.0,
-                "rain_roll_sum3": 70.0,
-                "rain_roll_sum7": 110.0,
-                "rain_roll_max7": 35.0,
-                "rain_roll_mean7": 15.7,
-                "rain_spatial_mean3x3": 25.0,
-                "rain_spatial_max3x3": 45.0,
-                "climatology_mean": 12.0,
-            }
-        ],
-        "model_name": "ensemble",
-    }
-    response = client.post("/predict/event-probability", json=sample_payload)
-    assert response.status_code == 200
-    data = response.json()
-    assert "calibrated_probability" in data
-    assert len(data["calibrated_probability"]) == 1
-    assert 0.0 <= data["calibrated_probability"][0] <= 1.0
-    assert "epistemic_spread" in data
-    assert "disagreement_entropy" in data
-
-
-def test_api_predict_quantiles():
-    """Verify /predict/rainfall-quantiles returns conditional quantiles."""
-    sample_payload = {
-        "samples": [
-            {
-                "lat": 21.0,
-                "lon": 78.0,
-                "doy": 200,
-                "rain_current": 35.0,
-                "rain_lag1": 20.0,
-                "rain_lag2": 15.0,
-                "rain_lag3": 10.0,
-                "rain_lag7": 5.0,
-                "rain_roll_sum3": 70.0,
-                "rain_roll_sum7": 110.0,
-                "rain_roll_max7": 35.0,
-                "rain_roll_mean7": 15.7,
-                "rain_spatial_mean3x3": 25.0,
-                "rain_spatial_max3x3": 45.0,
-                "climatology_mean": 12.0,
-            }
-        ]
-    }
-    response = client.post("/predict/rainfall-quantiles", json=sample_payload)
-    assert response.status_code == 200
-    data = response.json()
-    assert "quantiles" in data
-    assert "q_10" in data["quantiles"]
-    assert "q_50" in data["quantiles"]
-    assert "q_90" in data["quantiles"]
+def test_health_without_bundle(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "BUNDLE_PATH", tmp_path / "missing.joblib")
+    api.bundle.cache_clear()
+    r = TestClient(api.app).get("/health").json()
+    assert r["status"] == "unavailable"
+    api.bundle.cache_clear()

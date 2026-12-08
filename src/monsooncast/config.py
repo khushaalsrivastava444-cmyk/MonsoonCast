@@ -1,17 +1,19 @@
-"""Configuration management using Pydantic schemas and YAML parsing."""
+"""Configuration: two YAML files validated with Pydantic.
+
+- configs/data.yaml        -> DataConfig       (where the real data is, domain, splits, target)
+- configs/experiment.yaml  -> ExperimentConfig (features, models, calibration, evaluation)
+"""
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-# Repository root (src/monsooncast/config.py -> repo root). Relative dataset paths resolve here.
+# Repository root (src/monsooncast/config.py -> repo root). Relative paths resolve here.
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DATASET_ROOT_ENV_VAR = "MONSOONCAST_DATASET_ROOT"
 DEFAULT_DATASET_ROOT = "DataSet Monssoncast"
@@ -29,180 +31,173 @@ def resolve_dataset_root(override: str | Path | None = None, config_value: str |
     return root if root.is_absolute() else PROJECT_ROOT / root
 
 
-class SpatialBounds(BaseModel):
-    lat_min: float = Field(default=18.0, ge=5.0, le=40.0)
-    lat_max: float = Field(default=25.0, ge=5.0, le=40.0)
-    lon_min: float = Field(default=73.0, ge=65.0, le=105.0)
-    lon_max: float = Field(default=82.0, ge=65.0, le=105.0)
+def project_path(path: str | Path) -> Path:
+    """Resolve a repo-relative path (e.g. 'artifacts/A') against the repository root."""
+    p = Path(path)
+    return p if p.is_absolute() else PROJECT_ROOT / p
 
 
-class TemporalScope(BaseModel):
-    monsoon_months: list[int] = Field(default=[6, 7, 8, 9])
-    train_years: list[int] = Field(default_factory=lambda: list(range(2010, 2019)))
-    val_years: list[int] = Field(default_factory=lambda: [2019, 2020])
-    test_years: list[int] = Field(default_factory=lambda: [2021, 2022, 2023])
+# --------------------------------------------------------------------------- data.yaml
 
 
-class TargetConfig(BaseModel):
-    lead_days: int = Field(default=1, ge=1)
-    default_threshold: float = Field(default=50.0, gt=0.0)
-    threshold_options: list[float] = Field(default=[35.5, 50.0, 64.5, 100.0])
-    percentile_threshold: float = Field(default=95.0, ge=50.0, lt=100.0)
+class Domain(BaseModel):
+    lat_min: float = 18.0
+    lat_max: float = 25.0
+    lon_min: float = 73.0
+    lon_max: float = 82.0
+    resolution: float = 0.25
+    # Extra grid cells loaded around the box so 3x3/5x5 neighbourhoods use real neighbours.
+    buffer_cells: int = Field(default=2, ge=0)
 
 
 class IMDConfig(BaseModel):
-    file_pattern: str = "data/raw/imd/rainfall_*.nc"
     subdir: str = "IMD"
     filename_template: str = "RF25_ind{year}_rfp25.nc"
-    var_name: str = "rain"
     fill_value: float = -999.0
-    units: str = "mm/day"
 
 
 class ERA5Config(BaseModel):
-    source: Literal["icechunk", "local", "synthetic"] = "local"
+    subdir: str = "ERA5"
+    filename_template: str = "era5_daily_{year}.nc"
     bucket: str = "earthmover-icechunk-era5"
     prefix: str = "icechunkV2"
     region: str = "us-east-1"
-    branch: str = "main"
-    anonymous: bool = True
-    pressure_group: str = "pressure/temporal"
-    single_group: str = "single/temporal"
-    pressure_vars: list[str] = Field(default_factory=lambda: ["z", "u", "v"])
-    pressure_levels: dict[str, int] = Field(default_factory=lambda: {"z": 500, "u": 850, "v": 850})
-    single_vars: list[str] = Field(default_factory=lambda: ["msl", "tcwv"])
     months: list[int] = Field(default_factory=lambda: [5, 6, 7, 8, 9, 10])
-    cutoff_utc_hour: int = Field(default=3, ge=0, le=23)
-    time_alignment: Literal["imd_window_03utc", "utc_daily_mean"] = "imd_window_03utc"
-    subdir: str = "ERA5"
-    cache_dir: str | None = None
+    lat_range: list[float] = Field(default_factory=lambda: [17.0, 26.0])
+    lon_range: list[float] = Field(default_factory=lambda: [72.0, 83.0])
+
+
+class Splits(BaseModel):
+    """Inclusive [first, last] year ranges. Chronological and non-overlapping."""
+
+    train: list[int] = Field(default_factory=lambda: [2001, 2016])
+    calibration: list[int] = Field(default_factory=lambda: [2017, 2019])
+    test: list[int] = Field(default_factory=lambda: [2020, 2025])
+
+    @model_validator(mode="after")
+    def _check(self) -> Splits:
+        for name in ("train", "calibration", "test"):
+            rng = getattr(self, name)
+            if len(rng) != 2 or rng[0] > rng[1]:
+                raise ValueError(f"splits.{name} must be [first_year, last_year], got {rng}")
+        if not (self.train[1] < self.calibration[0] and self.calibration[1] < self.test[0]):
+            raise ValueError("Splits must be chronological and non-overlapping: train < calibration < test")
+        return self
+
+    def years(self, name: str) -> list[int]:
+        first, last = getattr(self, name)
+        return list(range(first, last + 1))
+
+
+class TargetConfig(BaseModel):
+    threshold_mm: float = Field(default=50.0, gt=0.0)
+    # If set, an event is rain >= this per-cell percentile of JJAS daily rain in the TRAINING years
+    # (overrides threshold_mm). Used for the sensitivity analysis.
+    percentile: float | None = Field(default=None, gt=0.0, lt=100.0)
+    lead_days: int = Field(default=1, ge=1)
 
 
 class DataConfig(BaseModel):
-    mode: Literal["synthetic", "observational"] = "synthetic"
     dataset_root: str | None = None
-    raw_dir: str = "data/raw"
-    interim_dir: str = "data/interim"
     processed_dir: str = "data/processed"
+    domain: Domain = Field(default_factory=Domain)
+    season_months: list[int] = Field(default_factory=lambda: [6, 7, 8, 9])
     imd: IMDConfig = Field(default_factory=IMDConfig)
     era5: ERA5Config = Field(default_factory=ERA5Config)
-    spatial_bounds: SpatialBounds = Field(default_factory=SpatialBounds)
-    temporal_scope: TemporalScope = Field(default_factory=TemporalScope)
+    splits: Splits = Field(default_factory=Splits)
     target: TargetConfig = Field(default_factory=TargetConfig)
 
+    @property
+    def all_years(self) -> list[int]:
+        return list(range(self.splits.train[0], self.splits.test[1] + 1))
+
     def resolve_dataset_root(self, override: str | Path | None = None) -> Path:
-        """Resolve external dataset root (CLI override > env var > YAML > default)."""
         return resolve_dataset_root(override, self.dataset_root)
 
-    def resolve_imd_dir(self, dataset_root_override: str | Path | None = None) -> Path:
-        """Resolve the IMD observational directory under the dataset root."""
-        return self.resolve_dataset_root(dataset_root_override) / self.imd.subdir
+    def resolve_imd_dir(self, override: str | Path | None = None) -> Path:
+        return self.resolve_dataset_root(override) / self.imd.subdir
 
-    def resolve_era5_dir(self, dataset_root_override: str | Path | None = None) -> Path:
-        """Resolve the ERA5 directory: era5.cache_dir if set, else <dataset_root>/ERA5."""
-        if self.era5.cache_dir:
-            return Path(self.era5.cache_dir)
-        return self.resolve_dataset_root(dataset_root_override) / self.era5.subdir
+    def resolve_era5_dir(self, override: str | Path | None = None) -> Path:
+        return self.resolve_dataset_root(override) / self.era5.subdir
+
+
+# --------------------------------------------------------------------------- experiment.yaml
 
 
 class FeatureConfig(BaseModel):
-    lags: list[int] = Field(default=[1, 2, 3, 7])
-    rolling_sums: list[int] = Field(default=[3, 7])
-    rolling_max: list[int] = Field(default=[7])
-    rolling_mean: list[int] = Field(default=[7])
-    include_spatial_neighbors: bool = True
-    include_climatology: bool = True
-    include_cyclical_calendar: bool = True
-    include_reanalysis_predictors: bool = False
-
-
-class ModelHyperparameters(BaseModel):
-    enabled: bool = True
-    params: dict[str, Any] = Field(default_factory=dict)
+    lags: list[int] = Field(default_factory=lambda: [1, 2, 3])  # rain on t-1, t-2, t-3 (t itself always included)
+    rolling_sums: list[int] = Field(default_factory=lambda: [3, 7, 15])
+    rolling_max: list[int] = Field(default_factory=lambda: [7])
+    spatial_windows: list[int] = Field(default_factory=lambda: [3, 5])
+    climatology_half_window_days: int = Field(default=7, ge=0)
+    use_era5: bool = False
 
 
 class CalibrationConfig(BaseModel):
+    # isotonic when the calibration years contain at least this many events, else Platt scaling
+    min_positives_for_isotonic: int = 500
+    threshold_metric: str = "csi"
+
+
+class QuantileConfig(BaseModel):
     enabled: bool = True
-    method: str = "isotonic"  # 'platt' or 'isotonic'
-    fit_partition: str = "val"
-
-
-class EnsembleConfig(BaseModel):
-    members: list[str] = Field(
-        default=["logistic_regression", "random_forest", "xgboost_classifier"]
-    )
-    weighting_scheme: str = "val_optimized"  # 'equal', 'val_optimized'
-    calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
-    quantile_regression: dict[str, Any] = Field(
-        default_factory=lambda: {"enabled": True, "quantiles": [0.1, 0.5, 0.9]}
-    )
+    quantiles: list[float] = Field(default_factory=lambda: [0.1, 0.5, 0.9])
+    train_fraction: float = Field(default=1.0, gt=0.0, le=1.0)  # random share of training rows used (speed)
+    params: dict[str, Any] = Field(default_factory=dict)
 
 
 class EvaluationConfig(BaseModel):
-    metric_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    optimize_threshold_on_val: bool = True
-    n_bootstrap_samples: int = Field(default=500, ge=10)
+    n_bootstrap: int = Field(default=500, ge=10)
+    block_days: int = Field(default=5, ge=1)
+    n_reliability_bins: int = 10
+    permutation_rows: int = 200_000
 
 
 class ExperimentConfig(BaseModel):
-    id: str = "monsooncast_default"
-    description: str = "Default MonsoonCast Experiment"
-    mode: Literal["synthetic", "observational"] = "synthetic"
+    name: str = "A"
+    description: str = ""
     seed: int = 42
-    data_config_path: str = "configs/data.yaml"
-    processed_dir: str | None = None
-    artifacts_dir: str | None = None
-    metrics_dir: str | None = None
-    data: DataConfig | None = None
+    output_dir: str = "artifacts"
     features: FeatureConfig = Field(default_factory=FeatureConfig)
-    reanalysis: dict[str, Any] = Field(default_factory=dict)
-    models: dict[str, Any] = Field(default_factory=dict)
-    ensemble: EnsembleConfig | None = None
+    # member name -> {"type": ..., "params": {...}}; every hyperparameter lives in the YAML.
+    models: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    calibration: CalibrationConfig = Field(default_factory=CalibrationConfig)
+    quantile_regression: QuantileConfig = Field(default_factory=QuantileConfig)
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
 
-    def compute_hash(self) -> str:
-        """Compute deterministic SHA-256 hash of the experiment parameters."""
-        serialized = json.dumps(self.model_dump(), sort_keys=True)
-        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
+    @property
+    def run_dir(self) -> Path:
+        return project_path(self.output_dir) / f"experiment_{self.name}"
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
-    """Safely load YAML configuration file."""
-    path = Path(path)
+    path = project_path(path)
     if not path.is_file():
         raise FileNotFoundError(f"Configuration file not found: {path}")
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
 def load_data_config(path: str | Path = "configs/data.yaml") -> DataConfig:
-    """Load and validate DataConfig from YAML."""
+    return DataConfig.model_validate(load_yaml(path))
+
+
+def load_experiment_config(path: str | Path = "configs/experiment.yaml", experiment: str = "A") -> ExperimentConfig:
+    """Load the shared experiment settings and apply the overrides of one named experiment."""
     raw = load_yaml(path)
-    data_data = raw.get("data", raw)
-    return DataConfig.model_validate(data_data)
+    variants = raw.pop("experiments", {})
+    if experiment not in variants:
+        raise KeyError(f"Unknown experiment '{experiment}'. Defined: {sorted(variants)}")
+    merged = _deep_merge(raw, variants[experiment] or {})
+    merged["name"] = experiment
+    return ExperimentConfig.model_validate(merged)
 
 
-def load_config(path: str | Path) -> ExperimentConfig:
-    """Load full ExperimentConfig with attached DataConfig and top-level sections."""
-    raw = load_yaml(path)
-    exp_raw = dict(raw.get("experiment", raw))
-
-    # Merge top-level YAML sections (features, models, ensemble, evaluation, reanalysis, features)
-    for section in ("features", "models", "ensemble", "evaluation", "reanalysis"):
-        if section in raw and section not in exp_raw:
-            exp_raw[section] = raw[section]
-
-    exp = ExperimentConfig.model_validate(exp_raw)
-
-    # Load attached data config if path is provided
-    data_cfg_path = raw.get("data_config", exp.data_config_path)
-    exp.data_config_path = str(data_cfg_path)
-    if Path(data_cfg_path).exists():
-        exp.data = load_data_config(data_cfg_path)
-    elif exp.data is None:
-        exp.data = DataConfig()
-
-    if "mode" not in exp_raw and exp.data is not None:
-        exp.mode = exp.data.mode
-
-    return exp
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
