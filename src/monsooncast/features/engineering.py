@@ -10,6 +10,7 @@ Strict Causality Rules:
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -128,12 +129,15 @@ def build_tabular_feature_dataset(
     var_name: str = "rain",
     monsoon_months: list[int] | None = [6, 7, 8, 9],
     target_within_season_only: bool = True,
+    missing_predictor_policy: str = "drop",
 ) -> pd.DataFrame:
     """Transform 3D spatio-temporal xarray dataset into tabular ML features and aligned targets.
 
     Causally Strict Design:
     - Features (lags, rolling windows) are computed per continuous year block to prevent cross-year leakage.
     - Each row records exact 'issue_date' and 'target_valid_date'.
+    - Missing rainfall or ERA5 predictor observations are NEVER converted to 0.0;
+      rows with missing predictors are dropped ('drop') or raise an error ('raise').
     - If target_within_season_only is True, samples are filtered so BOTH issue_date and
       target_valid_date strictly reside within the monsoon season (e.g. JJAS), completely
       preventing season boundary jumps (e.g. Sept 30 predicting June 1 of next year).
@@ -143,52 +147,69 @@ def build_tabular_feature_dataset(
     # Compute spatial neighborhood features if requested
     if cfg.include_spatial_neighbors:
         spat_mean_da, spat_max_da = compute_spatial_neighborhood_features(ds, var_name=var_name)
+        spat_mean_cube = spat_mean_da.transpose("time", "lat", "lon").values
+        spat_max_cube = spat_max_da.transpose("time", "lat", "lon").values
     else:
-        spat_mean_da, spat_max_da = None, None
+        spat_mean_cube = None
+        spat_max_cube = None
 
-    records = []
-    times = pd.to_datetime(ds["time"].values)
-    lats = ds["lat"].values
-    lons = ds["lon"].values
+    ds_ordered = ds.transpose("time", "lat", "lon")
+    times = pd.to_datetime(ds_ordered["time"].values)
+    lats = ds_ordered["lat"].values
+    lons = ds_ordered["lon"].values
+    rain_cube = ds_ordered[var_name].values
 
-    # Pre-check available ERA5 variables
-    era5_vars = []
+    # Align ERA5 variables once across time and space before looping over grid cells
+    era5_vars: list[str] = []
+    era5_cubes: dict[str, np.ndarray] = {}
     if era5_ds is not None:
         era5_vars = [v for v in ["msl", "tcwv", "u850", "v850", "z500"] if v in era5_ds]
+        if era5_vars:
+            era5_aligned = (
+                era5_ds[era5_vars]
+                .sel(lat=lats, lon=lons, method="nearest")
+                .reindex(time=times)
+                .transpose("time", "lat", "lon")
+            )
+            for v in era5_vars:
+                era5_cubes[v] = era5_aligned[v].values
 
-    # Process each grid cell across time
-    for lat_val in lats:
-        for lon_val in lons:
-            # Extract 1D time series for this grid cell
-            rain_1d = pd.Series(ds[var_name].sel(lat=lat_val, lon=lon_val).values, index=times)
+    # Pre-align climatology onto (lat, lon) grid
+    clim_aligned = None
+    clim_doys = None
+    if cfg.include_climatology and train_climatology is not None:
+        clim_aligned = train_climatology.sel(lat=lats, lon=lons, method="nearest").values  # (doy, lat, lon)
+        clim_doys = train_climatology["dayofyear"].values
 
-            # Skip cells with all NaN (ocean/unmonitored)
-            if rain_1d.isna().all():
+    group_year = pd.Series(times.year, index=times)
+    doy_arr = times.dayofyear.values
+    year_arr = times.year.values
+    month_arr = times.month.values
+    doy_sin_arr = np.sin(2.0 * np.pi * doy_arr / 365.25)
+    doy_cos_arr = np.cos(2.0 * np.pi * doy_arr / 365.25)
+    target_valid_dates = times + pd.Timedelta(days=lead_days)
+
+    if monsoon_months is not None:
+        if target_within_season_only:
+            season_mask = (
+                pd.Series(month_arr).isin(monsoon_months).values
+                & pd.Series(target_valid_dates.month).isin(monsoon_months).values
+            )
+        else:
+            season_mask = pd.Series(month_arr).isin(monsoon_months).values
+    else:
+        season_mask = np.ones(len(times), dtype=bool)
+
+    records: list[pd.DataFrame] = []
+
+    for i_lat, lat_val in enumerate(lats):
+        for i_lon, lon_val in enumerate(lons):
+            rain_vals = rain_cube[:, i_lat, i_lon]
+            if np.all(np.isnan(rain_vals)):
                 continue
 
-            df_cell = pd.DataFrame(index=times)
-            df_cell["time"] = times
-            df_cell["lat"] = lat_val
-            df_cell["lon"] = lon_val
-            df_cell["year"] = times.year
-            df_cell["month"] = times.month
-            df_cell["doy"] = times.dayofyear
-
-            # Explicit issue and target valid calendar timestamps
-            df_cell["issue_date"] = times
-            df_cell["target_valid_date"] = times + pd.Timedelta(days=lead_days)
-
-            # Current day rainfall at issue time t
-            df_cell["rain_current"] = rain_1d.values
-
-            # Grouping series by calendar year strictly prevents inter-annual/cross-season bleeding
-            group_year = pd.Series(times.year, index=times)
-
-            # Lagged features
+            rain_1d = pd.Series(rain_vals, index=times)
             df_lags = compute_lagged_features(rain_1d, lags=cfg.lags, group_col=group_year)
-            df_cell = pd.concat([df_cell, df_lags], axis=1)
-
-            # Rolling features
             df_rolls = compute_rolling_features(
                 rain_1d,
                 rolling_sums=cfg.rolling_sums,
@@ -196,90 +217,102 @@ def build_tabular_feature_dataset(
                 rolling_mean=cfg.rolling_mean,
                 group_col=group_year,
             )
-            df_cell = pd.concat([df_cell, df_rolls], axis=1)
 
-            # Spatial neighborhood features
-            if spat_mean_da is not None and spat_max_da is not None:
-                df_cell["rain_spatial_mean3x3"] = spat_mean_da.sel(lat=lat_val, lon=lon_val).values
-                df_cell["rain_spatial_max3x3"] = spat_max_da.sel(lat=lat_val, lon=lon_val).values
-
-            # Climatology feature (from training climatology)
-            if cfg.include_climatology and train_climatology is not None:
-                clim_cell = train_climatology.sel(lat=lat_val, lon=lon_val)
-                clim_map = {
-                    int(d): float(v)
-                    for d, v in zip(clim_cell["dayofyear"].values, clim_cell.values)
-                }
-                df_cell["climatology_mean"] = df_cell["doy"].map(clim_map)
-            elif cfg.include_climatology:
-                df_cell["climatology_mean"] = 0.0
-
-            # Cyclical calendar features
-            if cfg.include_cyclical_calendar:
-                df_cell["doy_sin"] = np.sin(2.0 * np.pi * df_cell["doy"] / 365.25)
-                df_cell["doy_cos"] = np.cos(2.0 * np.pi * df_cell["doy"] / 365.25)
-
-            # Atmospheric reanalysis predictors (ERA5 mode)
-            if era5_vars and era5_ds is not None:
-                for var in era5_vars:
-                    era5_val = era5_ds[var].sel(lat=lat_val, lon=lon_val, method="nearest").values
-                    df_cell[f"era5_{var}"] = era5_val
-                if "u850" in era5_vars and "v850" in era5_vars:
-                    u_arr = df_cell["era5_u850"].values
-                    v_arr = df_cell["era5_v850"].values
-                    df_cell["era5_wind_speed850"] = np.sqrt(u_arr**2 + v_arr**2)
-
-            # Next-day Target strictly shifted within each year block
-            # (Year boundary shift ensures the end of season gets NaN target, NEVER next year's June 1)
-            target_amount = rain_1d.groupby(group_year).shift(-lead_days)
-            df_cell["target_rainfall"] = target_amount.values
-            df_cell["target_event"] = np.where(
-                target_amount.isna(), np.nan, (target_amount >= threshold).astype(float)
+            target_amount = rain_1d.groupby(group_year).shift(-lead_days).values
+            target_event = np.where(
+                np.isnan(target_amount), np.nan, (target_amount >= threshold).astype(float)
             )
 
-            # Filter to valid season issue dates and valid targets within season
-            if monsoon_months is not None:
-                if target_within_season_only:
-                    valid_mask = (
-                        df_cell["issue_date"].dt.month.isin(monsoon_months)
-                        & df_cell["target_valid_date"].dt.month.isin(monsoon_months)
-                    )
-                else:
-                    valid_mask = df_cell["issue_date"].dt.month.isin(monsoon_months)
-                df_cell = df_cell[valid_mask].copy()
+            cell_dict: dict[str, Any] = {
+                "time": times[season_mask],
+                "lat": np.full(int(np.sum(season_mask)), float(lat_val)),
+                "lon": np.full(int(np.sum(season_mask)), float(lon_val)),
+                "year": year_arr[season_mask],
+                "month": month_arr[season_mask],
+                "doy": doy_arr[season_mask],
+                "issue_date": times[season_mask],
+                "target_valid_date": target_valid_dates[season_mask],
+                "rain_current": rain_vals[season_mask],
+            }
 
-            records.append(df_cell)
+            for col in df_lags.columns:
+                cell_dict[col] = df_lags[col].values[season_mask]
+            for col in df_rolls.columns:
+                cell_dict[col] = df_rolls[col].values[season_mask]
+
+            if spat_mean_cube is not None and spat_max_cube is not None:
+                cell_dict["rain_spatial_mean3x3"] = spat_mean_cube[season_mask, i_lat, i_lon]
+                cell_dict["rain_spatial_max3x3"] = spat_max_cube[season_mask, i_lat, i_lon]
+
+            if cfg.include_climatology:
+                if clim_aligned is not None and clim_doys is not None:
+                    cell_clim = clim_aligned[:, i_lat, i_lon]
+                    clim_map = {int(d): float(v) for d, v in zip(clim_doys, cell_clim)}
+                    mapped_clim = pd.Series(doy_arr[season_mask]).map(clim_map).values
+                    # Only fill rare unmatched leap DOY with cell's own historical mean
+                    if np.isnan(mapped_clim).any():
+                        cell_mean_fallback = float(np.nanmean(cell_clim)) if not np.all(np.isnan(cell_clim)) else np.nan
+                        mapped_clim = np.where(np.isnan(mapped_clim), cell_mean_fallback, mapped_clim)
+                    cell_dict["climatology_mean"] = mapped_clim
+                else:
+                    cell_dict["climatology_mean"] = np.zeros(int(np.sum(season_mask)), dtype=float)
+
+            if cfg.include_cyclical_calendar:
+                cell_dict["doy_sin"] = doy_sin_arr[season_mask]
+                cell_dict["doy_cos"] = doy_cos_arr[season_mask]
+
+            if era5_vars:
+                for var in era5_vars:
+                    cell_dict[f"era5_{var}"] = era5_cubes[var][season_mask, i_lat, i_lon]
+                if "u850" in era5_vars and "v850" in era5_vars:
+                    u_arr = cell_dict["era5_u850"]
+                    v_arr = cell_dict["era5_v850"]
+                    cell_dict["era5_wind_speed850"] = np.sqrt(u_arr**2 + v_arr**2)
+
+            cell_dict["target_rainfall"] = target_amount[season_mask]
+            cell_dict["target_event"] = target_event[season_mask]
+
+            records.append(pd.DataFrame(cell_dict))
 
     if not records:
         raise ValueError("No valid grid cell records were extracted from the dataset.")
 
     full_df = pd.concat(records, axis=0, ignore_index=True)
 
-    # Drop rows where target is NaN (e.g. end of season or missing)
+    # Drop rows where target is NaN (e.g. end of season or missing target day)
+    before_target_drop = len(full_df)
     full_df = full_df.dropna(subset=["target_rainfall", "target_event"]).reset_index(drop=True)
+    target_dropped = before_target_drop - len(full_df)
 
-    # Fill early lag boundary NaNs with climatology mean or 0
-    predictor_cols = [
-        c
-        for c in full_df.columns
-        if c
-        not in [
-            "time",
-            "issue_date",
-            "target_valid_date",
-            "lat",
-            "lon",
-            "year",
-            "month",
-            "doy",
-            "target_rainfall",
-            "target_event",
-        ]
-    ]
-    for col in predictor_cols:
-        full_df[col] = full_df[col].fillna(0.0)
+    # Strictly preserve missing rainfall/ERA5 semantics: NEVER fill missing observations with 0.0
+    meta_cols = {
+        "time",
+        "issue_date",
+        "target_valid_date",
+        "lat",
+        "lon",
+        "year",
+        "month",
+        "doy",
+        "target_rainfall",
+        "target_event",
+    }
+    predictor_cols = [c for c in full_df.columns if c not in meta_cols]
+
+    missing_mask = full_df[predictor_cols].isna().any(axis=1)
+    n_missing_rows = int(missing_mask.sum())
+    if n_missing_rows > 0:
+        if missing_predictor_policy == "raise":
+            raise ValueError(
+                f"Detected {n_missing_rows} rows with NaN predictor values (policy='raise')."
+            )
+        logger.warning(
+            f"Dropping {n_missing_rows} row(s) with missing predictor observations (never converted to 0.0)."
+        )
+        full_df = full_df[~missing_mask].reset_index(drop=True)
 
     logger.info(
-        f"Engineered tabular dataset: {len(full_df)} samples, {len(predictor_cols)} features."
+        f"Engineered tabular dataset: {len(full_df)} samples, {len(predictor_cols)} features "
+        f"(dropped target_nan={target_dropped}, predictor_nan={n_missing_rows})."
     )
     return full_df

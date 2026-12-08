@@ -68,16 +68,21 @@ def align_and_preprocess_dataset(
     temporal_scope: TemporalScope,
     var_name: str = "rain",
 ) -> xr.Dataset:
-    """Perform coordinate standardization, spatial bounding, and seasonal filtering."""
+    """Perform spatial bounding and seasonal filtering while preserving NaN missingness."""
     # Spatial subsetting
     ds_sub = subset_spatial(ds, spatial_bounds)
 
     # Monsoon season filtering
     ds_monsoon = filter_monsoon_season(ds_sub, temporal_scope.monsoon_months)
 
-    # Ensure no negative rainfall
+    # Preserve NaNs and treat invalid negative values as missing (never silently turn into 0.0)
     rain = ds_monsoon[var_name].values
-    rain = np.where(rain < 0.0, 0.0, rain)
-    ds_monsoon[var_name].values = rain
+    invalid_neg = (~np.isnan(rain)) & (rain < 0.0)
+    if np.any(invalid_neg):
+        logger.warning(
+            f"Detected {int(np.sum(invalid_neg))} invalid negative values in '{var_name}'; masking as NaN."
+        )
+        rain = np.where(invalid_neg, np.nan, rain)
+        ds_monsoon[var_name].values = rain
 
     return ds_monsoon

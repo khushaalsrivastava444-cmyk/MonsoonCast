@@ -37,13 +37,13 @@ logger = logging.getLogger("train")
 def main():
     parser = argparse.ArgumentParser(description="Train MonsoonCast models and ensemble.")
     parser.add_argument("--config", type=str, default="configs/baseline.yaml", help="Path to experiment config YAML")
-    parser.add_argument("--processed-dir", type=str, default="data/processed", help="Path to processed data directory")
-    parser.add_argument("--artifacts-dir", type=str, default="artifacts/models", help="Directory to save model artifacts")
+    parser.add_argument("--processed-dir", type=str, default=None, help="Path to processed data directory")
+    parser.add_argument("--artifacts-dir", type=str, default=None, help="Directory to save model artifacts")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
-    proc_dir = Path(args.processed_dir)
-    art_dir = Path(args.artifacts_dir)
+    proc_dir = Path(args.processed_dir or cfg.processed_dir or (cfg.data.processed_dir if cfg.data else "data/processed"))
+    art_dir = Path(args.artifacts_dir or cfg.artifacts_dir or "artifacts/models")
     art_dir.mkdir(parents=True, exist_ok=True)
 
     # 1. Load Parquet partitions
@@ -129,6 +129,7 @@ def main():
         "models": models_dict,
         "feature_cols": feature_cols,
         "experiment_id": cfg.id,
+        "mode": cfg.mode,
         "config_hash": cfg.compute_hash(),
     }
     model_artifact_path = art_dir / "monsooncast_models.joblib"

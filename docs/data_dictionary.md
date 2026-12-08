@@ -30,15 +30,13 @@
 - `doy_sin`: Sine component of seasonal day of year $\sin(2\pi \cdot \text{DOY} / 365.25)$.
 - `doy_cos`: Cosine component of seasonal day of year $\cos(2\pi \cdot \text{DOY} / 365.25)$.
 
-### Atmospheric Reanalysis Variables (ERA5 Mode)
-- `z500`: Geopotential height at 500 hPa ($m^2/s^2$ or geopotential meters).
-- `u850`, `v850`: Zonal and meridional winds at 850 hPa (m/s) capturing low-level monsoon jet.
-- `u200`, `v200`: Zonal and meridional winds at 200 hPa (m/s) capturing tropical easterly jet.
-- `q850`: Specific humidity at 850 hPa (kg/kg).
-- `tcwv`: Total column water vapour ($kg/m^2$ or mm).
-- `msl`: Mean sea level pressure (Pa).
+### Atmospheric Reanalysis Variables (ERA5 Mode — Icechunk & Standardized Units)
+- `z500`: Geopotential height at 500 hPa in geopotential meters (**gpm**); converted from raw ERA5 Icechunk geopotential ($\text{m}^2/\text{s}^2$) via division by WMO standard gravity ($9.80665\text{ m s}^{-2}$).
+- `u850`, `v850`: Zonal and meridional winds at 850 hPa ($\text{m s}^{-1}$) capturing the low-level monsoon jet.
+- `tcwv`: Total column water vapour ($\text{kg m}^{-2}$).
+- `msl`: Mean sea level pressure in hectopascals (**hPa**); converted from raw ERA5 Icechunk pressure ($\text{Pa}$) via division by $100.0$.
 
-## 3. Missing Value Conventions
-- Missing / Non-monitored flag in IMD NetCDF: `-999.0`
-- Handled via masking and imputation during preprocessing.
-- Ocean grid points outside IMD land boundary are masked out to prevent distorting empirical distributions.
+## 3. Source Conventions & Missing Value Policy
+- **Actual IMD $0.25^\circ$ NetCDF (`RF25_indYYYY_rfp25.nc`):** Coordinates `TIME`, `LATITUDE`, `LONGITUDE`; variable `RAINFALL` (`units: mm` representing 24h daily accumulation ending 08:30 IST / 03:00 UTC). Standardized internally to `(time, lat, lon)` and `rain`.
+- **ERA5 Icechunk (`earthmover-icechunk-era5`, prefix `icechunkV2`):** Groups `pressure/temporal` (`z`, `u`, `v`) and `single/temporal` (`msl`, `tcwv`); coordinates `valid_time`, `pressure_level`, `latitude`, `longitude`.
+- **Missing Value Integrity:** IMD missing/ocean marker `-999.0` and any invalid negative observations are masked to `NaN` and **never** converted into `0.0`. Rows containing `NaN` predictors during observational feature assembly are explicitly audited and dropped rather than zero-filled.

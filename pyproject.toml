@@ -52,6 +52,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+observational = [
+    "icechunk>=2.0.0",
+    "zarr>=3.0.0",
+    "numcodecs[pcodec]>=0.16.6"
+]
 deeplearning = [
     "torch>=2.2.0"
 ]

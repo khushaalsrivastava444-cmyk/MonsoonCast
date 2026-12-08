@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -34,19 +35,64 @@ class TargetConfig(BaseModel):
 
 class IMDConfig(BaseModel):
     file_pattern: str = "data/raw/imd/rainfall_*.nc"
+    subdir: str = "IMD"
+    filename_template: str = "RF25_ind{year}_rfp25.nc"
     var_name: str = "rain"
     fill_value: float = -999.0
     units: str = "mm/day"
 
 
+class ERA5Config(BaseModel):
+    source: Literal["icechunk", "local", "synthetic"] = "local"
+    bucket: str = "earthmover-icechunk-era5"
+    prefix: str = "icechunkV2"
+    region: str = "us-east-1"
+    branch: str = "main"
+    anonymous: bool = True
+    pressure_group: str = "pressure/temporal"
+    single_group: str = "single/temporal"
+    pressure_vars: list[str] = Field(default_factory=lambda: ["z", "u", "v"])
+    pressure_levels: dict[str, int] = Field(default_factory=lambda: {"z": 500, "u": 850, "v": 850})
+    single_vars: list[str] = Field(default_factory=lambda: ["msl", "tcwv"])
+    months: list[int] = Field(default_factory=lambda: [5, 6, 7, 8, 9, 10])
+    cutoff_utc_hour: int = Field(default=3, ge=0, le=23)
+    time_alignment: Literal["imd_window_03utc", "utc_daily_mean"] = "imd_window_03utc"
+    subdir: str = "ERA5"
+    cache_dir: str | None = None
+
+
 class DataConfig(BaseModel):
+    mode: Literal["synthetic", "observational"] = "synthetic"
+    dataset_root: str | None = None
     raw_dir: str = "data/raw"
     interim_dir: str = "data/interim"
     processed_dir: str = "data/processed"
     imd: IMDConfig = Field(default_factory=IMDConfig)
+    era5: ERA5Config = Field(default_factory=ERA5Config)
     spatial_bounds: SpatialBounds = Field(default_factory=SpatialBounds)
     temporal_scope: TemporalScope = Field(default_factory=TemporalScope)
     target: TargetConfig = Field(default_factory=TargetConfig)
+
+    def resolve_dataset_root(self, override: str | Path | None = None) -> Path | None:
+        """Resolve external dataset root from override, env var, or YAML config."""
+        raw_root = override or os.environ.get("MONSOONCAST_DATASET_ROOT") or self.dataset_root
+        return Path(raw_root) if raw_root else None
+
+    def resolve_imd_dir(self, dataset_root_override: str | Path | None = None) -> Path:
+        """Resolve IMD observational directory from dataset root or raw_dir."""
+        root = self.resolve_dataset_root(dataset_root_override)
+        if root is not None:
+            return root / self.imd.subdir
+        return Path(self.raw_dir) / "imd"
+
+    def resolve_era5_dir(self, dataset_root_override: str | Path | None = None) -> Path:
+        """Resolve ERA5 directory/cache from era5.cache_dir, dataset root, or raw_dir."""
+        if self.era5.cache_dir:
+            return Path(self.era5.cache_dir)
+        root = self.resolve_dataset_root(dataset_root_override)
+        if root is not None:
+            return root / self.era5.subdir
+        return Path(self.raw_dir) / "era5"
 
 
 class FeatureConfig(BaseModel):
@@ -91,10 +137,15 @@ class EvaluationConfig(BaseModel):
 class ExperimentConfig(BaseModel):
     id: str = "monsooncast_default"
     description: str = "Default MonsoonCast Experiment"
+    mode: Literal["synthetic", "observational"] = "synthetic"
     seed: int = 42
     data_config_path: str = "configs/data.yaml"
+    processed_dir: str | None = None
+    artifacts_dir: str | None = None
+    metrics_dir: str | None = None
     data: DataConfig | None = None
     features: FeatureConfig = Field(default_factory=FeatureConfig)
+    reanalysis: dict[str, Any] = Field(default_factory=dict)
     models: dict[str, Any] = Field(default_factory=dict)
     ensemble: EnsembleConfig | None = None
     evaluation: EvaluationConfig = Field(default_factory=EvaluationConfig)
@@ -122,15 +173,26 @@ def load_data_config(path: str | Path = "configs/data.yaml") -> DataConfig:
 
 
 def load_config(path: str | Path) -> ExperimentConfig:
-    """Load full ExperimentConfig with attached DataConfig."""
+    """Load full ExperimentConfig with attached DataConfig and top-level sections."""
     raw = load_yaml(path)
-    exp = ExperimentConfig.model_validate(raw.get("experiment", raw))
+    exp_raw = dict(raw.get("experiment", raw))
+
+    # Merge top-level YAML sections (features, models, ensemble, evaluation, reanalysis, features)
+    for section in ("features", "models", "ensemble", "evaluation", "reanalysis"):
+        if section in raw and section not in exp_raw:
+            exp_raw[section] = raw[section]
+
+    exp = ExperimentConfig.model_validate(exp_raw)
 
     # Load attached data config if path is provided
     data_cfg_path = raw.get("data_config", exp.data_config_path)
+    exp.data_config_path = str(data_cfg_path)
     if Path(data_cfg_path).exists():
         exp.data = load_data_config(data_cfg_path)
     elif exp.data is None:
         exp.data = DataConfig()
+
+    if "mode" not in exp_raw and exp.data is not None:
+        exp.mode = exp.data.mode
 
     return exp

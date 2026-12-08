@@ -2,47 +2,64 @@
 
 from __future__ import annotations
 
+import calendar
 import logging
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import xarray as xr
 
-from monsooncast.data.validation import validate_coordinates, validate_units
+from monsooncast.config import ERA5Config
+from monsooncast.data.validation import (
+    DataValidationError,
+    audit_era5_coverage,
+    check_temporal_monotonicity,
+    validate_coordinates,
+    validate_units,
+)
 
 logger = logging.getLogger(__name__)
 
+STANDARD_GRAVITY = 9.80665  # WMO standard gravity (m s**-2) for geopotential -> gpm
+
 
 def standardize_dataset_coords(ds: xr.Dataset) -> xr.Dataset:
-    """Standardize coordinate names to ('time', 'lat', 'lon')."""
-    coord_map = {}
-    for c in ds.coords:
-        c_lower = c.lower()
-        if c_lower in ("latitude", "lats"):
-            coord_map[c] = "lat"
-        elif c_lower in ("longitude", "longitudes", "lons"):
-            coord_map[c] = "lon"
-        elif c_lower in ("times", "date", "dates"):
-            coord_map[c] = "time"
+    """Standardize coordinate and dimension names to ('time', 'lat', 'lon')."""
+    rename_map: dict[str, str] = {}
+    candidates = list(ds.coords) + [d for d in ds.dims if d not in ds.coords]
+    for name in candidates:
+        name_lower = str(name).lower()
+        if name_lower in ("lat", "latitude", "lats"):
+            target = "lat"
+        elif name_lower in ("lon", "longitude", "longitudes", "lons"):
+            target = "lon"
+        elif name_lower in ("time", "times", "date", "dates", "valid_time"):
+            target = "time"
+        else:
+            continue
 
-    if coord_map:
-        ds = ds.rename(coord_map)
+        if name != target and target not in ds.coords and target not in ds.dims:
+            rename_map[name] = target
+
+    if rename_map:
+        ds = ds.rename(rename_map)
 
     # Ensure latitude is sorted ascending
-    if "lat" in ds.coords:
-        if ds["lat"].values[0] > ds["lat"].values[-1]:
-            ds = ds.reindex(lat=list(reversed(ds["lat"].values)))
+    if "lat" in ds.coords and ds["lat"].size > 1:
+        if float(ds["lat"].values[0]) > float(ds["lat"].values[-1]):
+            ds = ds.sortby("lat")
 
     # Ensure longitude is sorted ascending
-    if "lon" in ds.coords:
-        if ds["lon"].values[0] > ds["lon"].values[-1]:
-            ds = ds.reindex(lon=list(reversed(ds["lon"].values)))
+    if "lon" in ds.coords and ds["lon"].size > 1:
+        if float(ds["lon"].values[0]) > float(ds["lon"].values[-1]):
+            ds = ds.sortby("lon")
 
     # Ensure time is datetime64[ns]
     if "time" in ds.coords:
         if not np.issubdtype(ds["time"].dtype, np.datetime64):
-            ds["time"] = pd.to_datetime(ds["time"].values)
+            ds = ds.assign_coords(time=pd.to_datetime(ds["time"].values))
 
     return ds
 
@@ -50,7 +67,11 @@ def standardize_dataset_coords(ds: xr.Dataset) -> xr.Dataset:
 def load_imd_netcdf(
     filepath: str | Path, var_name: str = "rain", fill_value: float = -999.0
 ) -> xr.Dataset:
-    """Load and validate an official IMD daily gridded rainfall NetCDF file."""
+    """Load and validate an official IMD daily gridded rainfall NetCDF file.
+
+    Strictly preserves missing rainfall markers and invalid negative values as NaN
+    (never converting missing observations into zero).
+    """
     path = Path(filepath)
     if not path.is_file():
         raise FileNotFoundError(f"IMD NetCDF file not found: {path}")
@@ -59,12 +80,11 @@ def load_imd_netcdf(
     try:
         ds = xr.open_dataset(path, engine="netcdf4")
     except Exception:
-        # Fallback to h5netcdf or default engine
         ds = xr.open_dataset(path)
 
     ds = standardize_dataset_coords(ds)
 
-    # Auto-detect rainfall variable if name differs
+    # Auto-detect rainfall variable if name differs (e.g. 'RAINFALL' in IMD RF25 files)
     if var_name not in ds:
         candidates = [
             v
@@ -72,29 +92,157 @@ def load_imd_netcdf(
             if "rain" in v.lower() or "precip" in v.lower() or "rf" in v.lower()
         ]
         if candidates:
-            logger.warning(
-                f"Variable '{var_name}' not in dataset; auto-detected candidate '{candidates[0]}'"
-            )
-            ds = ds.rename({candidates[0]: var_name})
+            orig_var = candidates[0]
+            logger.debug(f"Auto-detected IMD rainfall variable '{orig_var}' -> '{var_name}'")
+            ds = ds.rename({orig_var: var_name})
         else:
             raise KeyError(
                 f"Variable '{var_name}' not found. Available data variables: {list(ds.data_vars)}"
             )
 
-    # Coordinate validation
+    # Coordinate and unit validation
     validate_coordinates(ds)
     validate_units(ds, var_name=var_name)
 
-    # Clean fill value to NaN in an interim data array
-    rain_data = ds[var_name].values
-    rain_clean = np.where(rain_data == fill_value, np.nan, rain_data)
-    # Physical clip
-    rain_clean = np.where(rain_clean < 0.0, 0.0, rain_clean)
-    ds[var_name].values = rain_clean
+    # Preserve source unit attribution while documenting daily mm/day equivalence
+    var_attrs = dict(ds[var_name].attrs)
+    source_units = str(var_attrs.get("units", "unknown"))
+    var_attrs["source_units"] = source_units
+    if source_units.lower() in ("mm", "millimeter", "millimeters"):
+        var_attrs["units"] = "mm/day"
 
+    # Load into memory and strictly preserve missing/invalid markers as NaN (NEVER 0.0)
+    rain_data = ds[var_name].values.astype(np.float32, copy=True)
+    enc_fill = ds[var_name].encoding.get("_FillValue", fill_value)
+    fill_mask = np.isclose(rain_data, fill_value, equal_nan=False)
+    if enc_fill is not None and not np.isnan(enc_fill):
+        fill_mask = fill_mask | np.isclose(rain_data, float(enc_fill), equal_nan=False)
+
+    rain_clean = np.where(fill_mask, np.nan, rain_data)
+
+    # Any remaining negative values indicate corrupt/undocumented missing flags -> NaN, NEVER 0.0
+    neg_mask = (~np.isnan(rain_clean)) & (rain_clean < 0.0)
+    neg_count = int(np.sum(neg_mask))
+    if neg_count > 0:
+        logger.warning(
+            f"{path.name}: {neg_count} negative rainfall values detected; masking as NaN (not 0.0)."
+        )
+        rain_clean = np.where(neg_mask, np.nan, rain_clean)
+
+    ds[var_name] = (ds[var_name].dims, rain_clean, var_attrs)
     ds.attrs["provenance"] = f"IMD Daily Gridded Rainfall loaded from {path.name}"
+    ds.attrs["source_file"] = str(path)
     ds.attrs["is_synthetic"] = False
+    ds.attrs["invalid_negative_masked_count"] = neg_count
     return ds
+
+
+def load_imd_dataset(
+    imd_dir: str | Path,
+    years: list[int],
+    filename_template: str = "RF25_ind{year}_rfp25.nc",
+    var_name: str = "rain",
+    fill_value: float = -999.0,
+) -> tuple[xr.Dataset, list[dict[str, Any]]]:
+    """Load and validate a multi-year IMD daily gridded rainfall archive using load_imd_netcdf().
+
+    Verifies:
+    - All expected yearly NetCDF files exist
+    - Exact TIME/LATITUDE/LONGITUDE standardization & monotonicity
+    - Leap-year day counts (366 vs 365 days)
+    - Spatial grid consistency across all yearly files
+    - Continuous daily time index with zero duplicates or gaps
+    """
+    base_dir = Path(imd_dir)
+    if not base_dir.is_dir():
+        raise FileNotFoundError(f"IMD directory not found: {base_dir}")
+
+    sorted_years = sorted(set(int(y) for y in years))
+    expected_paths = [(yr, base_dir / filename_template.format(year=yr)) for yr in sorted_years]
+    missing_files = [str(p) for _, p in expected_paths if not p.is_file()]
+    if missing_files:
+        raise FileNotFoundError(
+            f"Missing {len(missing_files)} expected IMD yearly NetCDF file(s) in {base_dir}: "
+            f"{missing_files[:5]}{'...' if len(missing_files) > 5 else ''}"
+        )
+
+    yearly_datasets: list[xr.Dataset] = []
+    yearly_records: list[dict[str, Any]] = []
+    ref_lat: np.ndarray | None = None
+    ref_lon: np.ndarray | None = None
+
+    for yr, path in expected_paths:
+        ds_yr = load_imd_netcdf(path, var_name=var_name, fill_value=fill_value)
+        times_yr = pd.to_datetime(ds_yr["time"].values)
+
+        # Leap-year and year coverage check
+        expected_days = 366 if calendar.isleap(yr) else 365
+        if len(times_yr) != expected_days:
+            raise DataValidationError(
+                f"IMD file {path.name} has {len(times_yr)} days; expected {expected_days} for year {yr}."
+            )
+        if not np.all(times_yr.year == yr):
+            raise DataValidationError(f"IMD file {path.name} contains timestamps outside year {yr}.")
+        if not check_temporal_monotonicity(times_yr):
+            raise DataValidationError(f"IMD file {path.name} failed temporal monotonicity/duplicate check.")
+
+        # Spatial grid consistency across years
+        lats = ds_yr["lat"].values
+        lons = ds_yr["lon"].values
+        if ref_lat is None:
+            ref_lat, ref_lon = lats, lons
+        else:
+            if lats.shape != ref_lat.shape or not np.allclose(lats, ref_lat, atol=1e-6):
+                raise DataValidationError(f"Latitude grid mismatch in {path.name} vs {sorted_years[0]}.")
+            if lons.shape != ref_lon.shape or not np.allclose(lons, ref_lon, atol=1e-6):
+                raise DataValidationError(f"Longitude grid mismatch in {path.name} vs {sorted_years[0]}.")
+
+        arr = ds_yr[var_name].values
+        valid = arr[~np.isnan(arr)]
+        yearly_records.append(
+            {
+                "year": yr,
+                "filename": path.name,
+                "n_days": int(len(times_yr)),
+                "expected_days": expected_days,
+                "is_leap": calendar.isleap(yr),
+                "nan_count": int(np.isnan(arr).sum()),
+                "invalid_negative_masked": int(ds_yr.attrs.get("invalid_negative_masked_count", 0)),
+                "min_mm": float(np.min(valid)) if valid.size > 0 else None,
+                "max_mm": float(np.max(valid)) if valid.size > 0 else None,
+                "units": str(ds_yr[var_name].attrs.get("units", "unknown")),
+            }
+        )
+        yearly_datasets.append(ds_yr)
+
+    combined = xr.concat(yearly_datasets, dim="time")
+    all_times = pd.to_datetime(combined["time"].values)
+    if not check_temporal_monotonicity(all_times):
+        raise DataValidationError("Combined multi-year IMD dataset contains duplicate or out-of-order timestamps.")
+
+    expected_full_cal = pd.date_range(
+        start=f"{sorted_years[0]}-01-01", end=f"{sorted_years[-1]}-12-31", freq="D"
+    )
+    if len(all_times) != len(expected_full_cal) or not all_times.equals(expected_full_cal):
+        missing_dates = sorted(set(expected_full_cal) - set(all_times))
+        raise DataValidationError(
+            f"IMD multi-year timeline is not continuous ({len(missing_dates)} missing dates, "
+            f"e.g. {[str(d.date()) for d in missing_dates[:5]]})."
+        )
+
+    combined.attrs["provenance"] = (
+        f"IMD 0.25-deg Daily Gridded Rainfall ({sorted_years[0]}-{sorted_years[-1]}, {len(sorted_years)} yearly files)"
+    )
+    combined.attrs["source_dir"] = str(base_dir)
+    combined.attrs["is_synthetic"] = False
+    combined.attrs["spatial_resolution_deg"] = (
+        float(np.round(np.median(np.diff(ref_lat)), 4)) if ref_lat is not None and len(ref_lat) > 1 else 0.25
+    )
+    logger.info(
+        f"Loaded and validated {len(yearly_datasets)} IMD yearly files "
+        f"({sorted_years[0]}-{sorted_years[-1]}, {len(all_times)} continuous days)."
+    )
+    return combined, yearly_records
 
 
 def generate_synthetic_monsoon_dataset(
@@ -305,38 +453,407 @@ def generate_synthetic_era5_dataset(
 
 
 class ERA5Adapter:
-    """Adapter for ERA5 atmospheric reanalysis single-level and pressure-level NetCDF files."""
+    """Adapter for ERA5 atmospheric reanalysis via local NetCDF files or Earthmover Icechunk."""
 
-    def __init__(self, data_dir: str | Path = "data/raw/era5"):
+    def __init__(
+        self,
+        data_dir: str | Path = "data/raw/era5",
+        icechunk_config: ERA5Config | dict[str, Any] | None = None,
+        allow_synthetic_fallback: bool = True,
+    ):
         self.data_dir = Path(data_dir)
+        if isinstance(icechunk_config, ERA5Config):
+            self.era5_cfg = icechunk_config
+        elif isinstance(icechunk_config, dict):
+            self.era5_cfg = ERA5Config.model_validate(icechunk_config)
+        else:
+            self.era5_cfg = ERA5Config()
+        self.allow_synthetic_fallback = allow_synthetic_fallback
 
     def is_available(self) -> bool:
-        """Check if ERA5 NetCDF files exist locally."""
-        return self.data_dir.is_dir() and any(self.data_dir.glob("*.nc"))
+        """Check if real or cached ERA5 NetCDF files exist locally."""
+        if not self.data_dir.is_dir():
+            return False
+        files = list(self.data_dir.glob("*.nc"))
+        if not self.allow_synthetic_fallback:
+            files = [f for f in files if "synthetic" not in f.name.lower()]
+        return len(files) > 0
+
+    def connect_icechunk(self):
+        """Open a read-only session to Earthmover's public Icechunk ERA5 repository."""
+        try:
+            import icechunk
+            import zarr  # noqa: F401
+        except ImportError as exc:
+            raise ImportError(
+                "Icechunk ERA5 access requires 'icechunk' and 'zarr'. "
+                "Install them with: pip install icechunk zarr"
+            ) from exc
+
+        logger.info(
+            f"Connecting to Icechunk ERA5 s3://{self.era5_cfg.bucket}/{self.era5_cfg.prefix} "
+            f"(region={self.era5_cfg.region}, branch={self.era5_cfg.branch}, anonymous={self.era5_cfg.anonymous})..."
+        )
+        storage = icechunk.s3_storage(
+            bucket=self.era5_cfg.bucket,
+            prefix=self.era5_cfg.prefix,
+            region=self.era5_cfg.region,
+            anonymous=self.era5_cfg.anonymous,
+        )
+        repo = icechunk.Repository.open(storage)
+        return repo.readonly_session(self.era5_cfg.branch)
+
+    @staticmethod
+    def _subset_icechunk_coords(
+        ds: xr.Dataset,
+        lat_bounds: tuple[float, float],
+        lon_bounds: tuple[float, float],
+        start_time: pd.Timestamp,
+        end_time: pd.Timestamp,
+    ) -> xr.Dataset:
+        """Lazily subset global Icechunk ERA5 dataset to region and time slice before download."""
+        lat_min, lat_max = lat_bounds
+        lon_min, lon_max = lon_bounds
+
+        lats = ds["latitude"].values
+        lat_slice = slice(lat_max, lat_min) if lats[0] > lats[-1] else slice(lat_min, lat_max)
+        lons = ds["longitude"].values
+        lon_slice = slice(lon_max, lon_min) if lons[0] > lons[-1] else slice(lon_min, lon_max)
+
+        # Clip requested timestamps safely against repository bounds
+        repo_min = pd.Timestamp(ds["valid_time"].values[0])
+        repo_max = pd.Timestamp(ds["valid_time"].values[-1])
+        t0 = max(start_time, repo_min)
+        t1 = min(end_time, repo_max)
+        if t0 > t1:
+            raise DataValidationError(
+                f"Requested ERA5 period [{start_time}, {end_time}] outside repository bounds [{repo_min}, {repo_max}]."
+            )
+
+        sub = ds.sel(valid_time=slice(t0, t1), latitude=lat_slice, longitude=lon_slice)
+        # Drop auxiliary static surface fields so only (time, lat, lon) coords remain
+        drop_coords = [c for c in sub.coords if c not in ("valid_time", "pressure_level", "latitude", "longitude")]
+        if drop_coords:
+            sub = sub.drop_vars(drop_coords, errors="ignore")
+        return sub
+
+    @staticmethod
+    def _convert_and_map_era5_variables(
+        ds_press_sub: xr.Dataset,
+        ds_single_sub: xr.Dataset,
+        pressure_levels: dict[str, int] | None = None,
+    ) -> xr.Dataset:
+        """Select required pressure levels, map variable names, and convert physical units."""
+        levels = pressure_levels or {"z": 500, "u": 850, "v": 850}
+        required_press = {"z": levels.get("z", 500), "u": levels.get("u", 850), "v": levels.get("v", 850)}
+        avail_levels = [float(x) for x in ds_press_sub["pressure_level"].values]
+
+        data_vars: dict[str, xr.DataArray] = {}
+
+        for pvar, lvl in required_press.items():
+            if pvar not in ds_press_sub:
+                raise KeyError(f"Required ERA5 pressure variable '{pvar}' not found in dataset.")
+            if float(lvl) not in avail_levels:
+                raise KeyError(
+                    f"Required pressure level {lvl} hPa for '{pvar}' not found. Available levels: {avail_levels}"
+                )
+            da = ds_press_sub[pvar].sel(pressure_level=float(lvl)).drop_vars("pressure_level", errors="ignore")
+            attrs = dict(da.attrs)
+            raw_unit = str(attrs.get("units", attrs.get("GRIB_units", "unknown")))
+            attrs["source_units"] = raw_unit
+
+            if pvar == "z":
+                # Convert geopotential (m^2 s^-2) -> geopotential height (gpm)
+                arr = da.values.astype(np.float32)
+                if raw_unit in ("m**2 s**-2", "m2 s-2", "m^2/s^2", "m**2/s**2") or float(np.nanmedian(arr)) > 20000.0:
+                    arr = arr / np.float32(STANDARD_GRAVITY)
+                    attrs["units"] = "gpm"
+                    attrs["long_name"] = "Geopotential Height at 500 hPa"
+                    attrs["conversion"] = f"Divided geopotential by WMO gravity ({STANDARD_GRAVITY} m s^-2)"
+                da_out = xr.DataArray(arr, coords=da.coords, dims=da.dims, attrs=attrs)
+                data_vars[f"z{lvl}"] = da_out
+            else:
+                attrs["units"] = raw_unit if raw_unit != "unknown" else "m s**-1"
+                attrs["conversion"] = "none"
+                da_out = xr.DataArray(da.values.astype(np.float32), coords=da.coords, dims=da.dims, attrs=attrs)
+                data_vars[f"{pvar}{lvl}"] = da_out
+
+        for svar in ("msl", "tcwv"):
+            if svar not in ds_single_sub:
+                raise KeyError(f"Required ERA5 single-level variable '{svar}' not found in dataset.")
+            da = ds_single_sub[svar]
+            attrs = dict(da.attrs)
+            raw_unit = str(attrs.get("units", attrs.get("GRIB_units", "unknown")))
+            attrs["source_units"] = raw_unit
+            arr = da.values.astype(np.float32)
+
+            if svar == "msl":
+                # Convert Pascals (Pa) -> hectopascals (hPa)
+                if raw_unit.lower() == "pa" or float(np.nanmedian(arr)) > 2000.0:
+                    arr = arr / np.float32(100.0)
+                    attrs["units"] = "hPa"
+                    attrs["conversion"] = "Divided Pa by 100.0 to obtain hPa"
+                else:
+                    attrs["conversion"] = "none"
+            else:
+                attrs["units"] = raw_unit if raw_unit != "unknown" else "kg m**-2"
+                attrs["conversion"] = "none"
+
+            data_vars[svar] = xr.DataArray(arr, coords=da.coords, dims=da.dims, attrs=attrs)
+
+        return xr.Dataset(data_vars)
+
+    @staticmethod
+    def aggregate_to_daily(
+        ds_hourly: xr.Dataset,
+        time_alignment: str = "imd_window_03utc",
+        cutoff_utc_hour: int = 3,
+    ) -> xr.Dataset:
+        """Aggregate hourly ERA5 fields into daily timestamps aligned to IMD cutoff.
+
+        Rules:
+        - 'imd_window_03utc': Aggregates hours in (D - 1d 03:00 UTC, D 03:00 UTC] onto
+          date D (matching IMD's 08:30 IST = 03:00 UTC 24h observation window & prediction cutoff).
+        - 'utc_daily_mean': Standard 00:00-23:00 UTC daily mean for calendar date D.
+        """
+        ds_std = standardize_dataset_coords(ds_hourly)
+        times = pd.to_datetime(ds_std["time"].values)
+
+        if time_alignment == "imd_window_03utc":
+            # Shift backward by cutoff_utc_hour + 1e-9?
+            # Wait: window (D-1 03:00, D 03:00] maps hour 04..23 of D-1 and 00..03 of D to D.
+            # Shifting forward by (23 - cutoff_utc_hour) hours assigns D-1 04:00..D 03:00 -> D 00:00..23:00
+            shift_hours = 23 - int(cutoff_utc_hour)
+            assigned_dates = (times + pd.Timedelta(hours=shift_hours)).floor("D")
+            rule_desc = (
+                f"24h_mean_ending_{cutoff_utc_hour:02d}00UTC_matching_IMD_0830IST_cutoff "
+                f"(hours (t-1d {cutoff_utc_hour:02d}:00 UTC, t {cutoff_utc_hour:02d}:00 UTC] -> date t)"
+            )
+        elif time_alignment == "utc_daily_mean":
+            assigned_dates = times.floor("D")
+            rule_desc = "utc_daily_mean_0000_to_2300UTC"
+        else:
+            raise ValueError(f"Unsupported ERA5 time_alignment mode: '{time_alignment}'")
+
+        ds_tagged = ds_std.assign_coords(time=assigned_dates)
+        # Preserve variable attributes cleanly across groupby mean
+        var_attrs = {v: dict(ds_tagged[v].attrs) for v in ds_tagged.data_vars}
+        ds_daily = ds_tagged.groupby("time").mean(dim="time", skipna=True)
+        for v, attrs in var_attrs.items():
+            ds_daily[v].attrs = attrs
+            ds_daily[v] = ds_daily[v].astype(np.float32)
+
+        ds_daily = standardize_dataset_coords(ds_daily)
+        ds_daily.attrs["time_alignment_rule"] = rule_desc
+        ds_daily.attrs["cutoff_utc_hour"] = int(cutoff_utc_hour)
+        return ds_daily
+
+    def fetch_icechunk_period(
+        self,
+        years: list[int],
+        months: list[int] = [5, 6, 7, 8, 9, 10],
+        lat_bounds: tuple[float, float] = (18.0, 25.0),
+        lon_bounds: tuple[float, float] = (73.0, 82.0),
+        refresh_cache: bool = False,
+        session: Any | None = None,
+    ) -> xr.Dataset:
+        """Fetch and cache regional Central India daily ERA5 predictors from Icechunk year-by-year."""
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        sorted_years = sorted(set(int(y) for y in years))
+        sorted_months = sorted(set(int(m) for m in months))
+        month_tag = f"m{sorted_months[0]:02d}_{sorted_months[-1]:02d}"
+        align_mode = self.era5_cfg.time_alignment
+
+        ds_press_remote = None
+        ds_single_remote = None
+        yearly_daily: list[xr.Dataset] = []
+
+        for yr in sorted_years:
+            cache_file = self.data_dir / f"era5_ci_{yr}_{month_tag}_{align_mode}.nc"
+            if cache_file.is_file() and not refresh_cache:
+                logger.info(f"Loading cached regional ERA5 NetCDF: {cache_file.name}")
+                ds_yr = standardize_dataset_coords(xr.open_dataset(cache_file))
+                yearly_daily.append(ds_yr)
+                continue
+
+            if ds_press_remote is None or ds_single_remote is None:
+                active_session = session or self.connect_icechunk()
+                ds_press_remote = xr.open_zarr(
+                    active_session.store, group=self.era5_cfg.pressure_group, consolidated=False
+                )
+                ds_single_remote = xr.open_zarr(
+                    active_session.store, group=self.era5_cfg.single_group, consolidated=False
+                )
+
+            m_start, m_end = min(sorted_months), max(sorted_months)
+            last_dom = calendar.monthrange(yr, m_end)[1]
+            # Include 1-day lookback buffer so first day of m_start has full 24h ending 03:00 UTC
+            start_dt = pd.Timestamp(year=yr, month=m_start, day=1) - pd.Timedelta(days=1)
+            end_dt = pd.Timestamp(year=yr, month=m_end, day=last_dom, hour=23)
+
+            logger.info(
+                f"Extracting ERA5 Icechunk for {yr} (months={sorted_months}, "
+                f"lat={lat_bounds}, lon={lon_bounds})..."
+            )
+            p_sub = self._subset_icechunk_coords(
+                ds_press_remote[["z", "u", "v"]], lat_bounds, lon_bounds, start_dt, end_dt
+            ).compute()
+            s_sub = self._subset_icechunk_coords(
+                ds_single_remote[["msl", "tcwv"]], lat_bounds, lon_bounds, start_dt, end_dt
+            ).compute()
+
+            ds_hourly = self._convert_and_map_era5_variables(
+                p_sub, s_sub, pressure_levels=self.era5_cfg.pressure_levels
+            )
+            ds_daily = self.aggregate_to_daily(
+                ds_hourly,
+                time_alignment=align_mode,
+                cutoff_utc_hour=self.era5_cfg.cutoff_utc_hour,
+            )
+
+            # Filter strictly to requested year & months after window aggregation
+            t_idx = pd.to_datetime(ds_daily["time"].values)
+            keep_mask = (t_idx.year == yr) & (t_idx.month.isin(sorted_months))
+            ds_daily = ds_daily.isel(time=keep_mask)
+
+            # Validate extracted slice before caching
+            audit = audit_era5_coverage(
+                ds_daily,
+                required_vars=("z500", "u850", "v850", "msl", "tcwv"),
+                expected_years=[yr],
+                expected_months=sorted_months,
+            )
+            if not audit["passed"]:
+                raise DataValidationError(f"ERA5 validation failed for {yr}: {audit}")
+
+            ds_daily.attrs.update(
+                {
+                    "title": f"ERA5 Central India Daily Predictors ({yr})",
+                    "source": f"ECMWF ERA5 via Earthmover Icechunk (s3://{self.era5_cfg.bucket}/{self.era5_cfg.prefix})",
+                    "is_synthetic": 0,
+                    "diagnostic_role": "retrospective_reanalysis_not_operational_forecast",
+                }
+            )
+            tmp_cache = cache_file.with_suffix(".tmp.nc")
+            ds_daily.to_netcdf(tmp_cache)
+            tmp_cache.replace(cache_file)
+            logger.info(f"Cached regional ERA5 NetCDF: {cache_file.name} ({ds_daily.sizes['time']} days)")
+            yearly_daily.append(ds_daily)
+
+        combined = xr.concat(yearly_daily, dim="time") if len(yearly_daily) > 1 else yearly_daily[0]
+        combined = standardize_dataset_coords(combined)
+        combined.attrs["is_synthetic"] = False
+        combined.attrs["provenance"] = (
+            f"ECMWF ERA5 Icechunk ({sorted_years[0]}-{sorted_years[-1]}, months={sorted_months})"
+        )
+        return combined
+
+    @staticmethod
+    def align_to_rainfall_grid(
+        era5_ds: xr.Dataset,
+        rainfall_ds: xr.Dataset,
+        require_full_coverage: bool = True,
+    ) -> xr.Dataset:
+        """Align ERA5 spatial and temporal coordinates strictly to reference IMD rainfall grid."""
+        era5_std = standardize_dataset_coords(era5_ds)
+        rain_std = standardize_dataset_coords(rainfall_ds)
+
+        rain_times = pd.to_datetime(rain_std["time"].values)
+        era5_times = pd.to_datetime(era5_std["time"].values)
+
+        overlap = rain_times.isin(era5_times)
+        if require_full_coverage and not np.all(overlap):
+            missing_t = rain_times[~overlap]
+            raise DataValidationError(
+                f"ERA5 temporal coverage incomplete relative to IMD grid: "
+                f"{len(missing_t)} missing date(s), e.g. {[str(d.date()) for d in missing_t[:5]]}."
+            )
+
+        # Align spatial grid (exact match or reindex nearest within 0.01 deg tolerance)
+        rain_lats = rain_std["lat"].values
+        rain_lons = rain_std["lon"].values
+        lat_match = era5_std.sizes["lat"] == len(rain_lats) and np.allclose(
+            era5_std["lat"].values, rain_lats, atol=1e-4
+        )
+        lon_match = era5_std.sizes["lon"] == len(rain_lons) and np.allclose(
+            era5_std["lon"].values, rain_lons, atol=1e-4
+        )
+        if not (lat_match and lon_match):
+            era5_std = era5_std.sel(lat=rain_lats, lon=rain_lons, method="nearest", tolerance=0.26)
+            era5_std = era5_std.assign_coords(lat=rain_lats, lon=rain_lons)
+
+        aligned = era5_std.reindex(time=rain_times)
+        return aligned
 
     def load_variables(
         self,
         variables: list[str] | None = None,
-        generate_fixture_if_missing: bool = True,
+        generate_fixture_if_missing: bool | None = None,
         rainfall_ds: xr.Dataset | None = None,
+        years: list[int] | None = None,
+        months: list[int] | None = None,
+        lat_bounds: tuple[float, float] = (18.0, 25.0),
+        lon_bounds: tuple[float, float] = (73.0, 82.0),
+        refresh_cache: bool = False,
     ) -> xr.Dataset:
-        """Load ERA5 atmospheric variables aligned with target spatial domain."""
+        """Load ERA5 atmospheric variables via Icechunk, local NetCDF, or synthetic fixture."""
+        allow_synth = (
+            self.allow_synthetic_fallback
+            if generate_fixture_if_missing is None
+            else (self.allow_synthetic_fallback and generate_fixture_if_missing)
+        )
+
+        # Guard: Never combine synthetic ERA5 with real IMD observations
+        rain_is_real = (
+            rainfall_ds is not None and rainfall_ds.attrs.get("is_synthetic") in (False, 0, "false")
+        )
+        if rain_is_real and self.era5_cfg.source == "synthetic":
+            raise DataValidationError(
+                "Refusing to combine real IMD rainfall observations with synthetic ERA5 data."
+            )
+
+        if self.era5_cfg.source == "icechunk":
+            if years is None and rainfall_ds is not None:
+                years = sorted(set(int(y) for y in pd.to_datetime(rainfall_ds["time"].values).year))
+            years = years or [2020]
+            months = months or self.era5_cfg.months
+            ds = self.fetch_icechunk_period(
+                years=years,
+                months=months,
+                lat_bounds=lat_bounds,
+                lon_bounds=lon_bounds,
+                refresh_cache=refresh_cache,
+            )
+            if rainfall_ds is not None:
+                ds = self.align_to_rainfall_grid(ds, rainfall_ds, require_full_coverage=True)
+            return ds
+
         if self.is_available():
-            files = list(self.data_dir.glob("*.nc"))
+            files = sorted(self.data_dir.glob("*.nc"))
+            if not allow_synth:
+                files = [f for f in files if "synthetic" not in f.name.lower()]
             logger.info(f"Loading {len(files)} local ERA5 NetCDF files from {self.data_dir}...")
             ds = xr.open_mfdataset(files)
-            return standardize_dataset_coords(ds)
-        elif generate_fixture_if_missing:
+            ds = standardize_dataset_coords(ds)
+            if not allow_synth and bool(ds.attrs.get("is_synthetic", False)):
+                raise DataValidationError(
+                    "Found synthetic ERA5 fixture while observational mode requires real reanalysis data."
+                )
+            if rainfall_ds is not None:
+                ds = self.align_to_rainfall_grid(ds, rainfall_ds, require_full_coverage=rain_is_real)
+            return ds
+
+        if allow_synth and not rain_is_real:
             logger.warning(
                 f"ERA5 data not found in {self.data_dir}. Generating synthetic coupled atmospheric reanalysis fixture..."
             )
             fixture_path = self.data_dir / "era5_synthetic_coupled.nc"
             return generate_synthetic_era5_dataset(output_path=fixture_path, rainfall_ds=rainfall_ds)
-        else:
-            raise FileNotFoundError(
-                f"ERA5 reanalysis files not found in {self.data_dir}. "
-                "Download ERA5 single/pressure levels from Copernicus CDS as documented in data/README.md."
-            )
+
+        raise FileNotFoundError(
+            f"Real ERA5 reanalysis data unavailable (data_dir={self.data_dir}, source={self.era5_cfg.source}). "
+            "Synthetic fallback is disabled in observational mode."
+        )
 
 
 class ForecastEnsembleAdapter:

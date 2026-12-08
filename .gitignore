@@ -75,9 +75,15 @@ data/processed/*
 artifacts/models/*.joblib
 artifacts/models/*.pt
 artifacts/models/*.bin
+artifacts/models_observational/*.joblib
+artifacts/models_observational/*.pt
+artifacts/models_observational/*.bin
 !artifacts/README.md
 !artifacts/models/README.md
 !artifacts/models/monsooncast_models.joblib
+
+# External observational dataset root (never track large raw NetCDF/ERA5 archives)
+DataSet Monssoncast/
 
 # OS specific files
 .DS_Store

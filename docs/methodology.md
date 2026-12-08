@@ -25,12 +25,18 @@ $$I_{0.80}(s, t+1) = [Q_{0.10}(s, t+1), Q_{0.90}(s, t+1)]$$
 ## 2. Experimental Modes
 
 ### Mode A: Antecedent Rainfall and Diagnostic Reanalysis
-Predicts $Y(s, t+1)$ using strictly lagged observations available at the simulated issue time (08:30 IST on day $t$):
+Predicts $Y(s, t+1)$ using strictly lagged observations available at the simulated issue time (**08:30 IST / 03:00 UTC on day $t$**):
+- **IMD Observation Window Alignment:** IMD daily gridded rainfall for calendar date $D$ represents 24-hour accumulated rainfall ending at **08:30 IST (03:00 UTC)** on day $D$, covering the window $(D - 1\text{d } 03:00\text{ UTC}, D\text{ }03:00\text{ UTC}]$. Thus $R(s, t)$ reflects observations up to 03:00 UTC on issue date $t$, while target $R(s, t+1)$ covers $(t\text{ }03:00\text{ UTC}, t+1\text{ }03:00\text{ UTC}]$.
 - Rainfall lags: $R(s, t), R(s, t-1), R(s, t-2), R(s, t-6)$
 - Trailing cumulative sums: $\sum_{k=0}^2 R(s, t-k)$ (3-day total), $\sum_{k=0}^6 R(s, t-k)$ (7-day total)
 - Local spatial neighborhood aggregates: $3 \times 3$ grid-cell mean and maximum
 - Climatological normal: $\bar{R}_{\text{train}}(s, \text{DOY})$
-- Atmospheric reanalysis predictors (when Mode A is run retrospectively, availability times are documented explicitly)
+- **Atmospheric Reanalysis (ERA5 Icechunk) Alignment & Caveat:** Hourly ERA5 predictors from `earthmover-icechunk-era5` (`pressure/temporal` and `single/temporal`) are aggregated over the matching 24-hour window $(t - 1\text{d } 03:00\text{ UTC}, t\text{ }03:00\text{ UTC}]$ to align strictly with the 03:00 UTC prediction cutoff. Because ERA5 is a retrospectively assimilated reanalysis product rather than an initialized real-time weather forecast, Mode A ERA5 experiments are explicitly framed as **retrospective diagnostic association**, not operational forecasting.
+
+### Explicit Synthetic vs. Observational Modes
+- **Synthetic Mode (`configs/data.yaml`, `configs/baseline.yaml`):** Uses seeded physics-inspired synthetic generators for unit tests, CI, and historical benchmark verification.
+- **Observational Mode (`configs/data_observational.yaml`, `configs/observational_era5.yaml`):** Uses real IMD $0.25^\circ$ yearly NetCDF observations (`2001–2025`) and real ERA5 reanalysis from Earthmover Icechunk. Synthetic fallback is strictly disabled in observational mode and mixing synthetic ERA5 with real IMD observations raises an error.
+  - Proposed Observational Split: Train `2001–2017` | Validation `2018–2020` | Test `2021–2025` (subject to data completeness checks).
 
 ### Mode B: Forecast-Informed Ensemble Post-Processing
 When numerical weather prediction (NWP) ensemble member forecasts are ingested, the pipeline strictly tracks:

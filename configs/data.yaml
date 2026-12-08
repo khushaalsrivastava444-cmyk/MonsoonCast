@@ -1,5 +1,6 @@
-# Data Pipeline Configuration
+# Data Pipeline Configuration (Synthetic Validation Mode)
 data:
+  mode: "synthetic"
   raw_dir: "data/raw"
   interim_dir: "data/interim"
   processed_dir: "data/processed"
