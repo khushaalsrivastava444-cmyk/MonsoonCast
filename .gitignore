@@ -1,103 +1,47 @@
-# MonsoonCast Git Ignore Rules
-
-# Byte-compiled / optimized / DLL files
+# --- Python / tooling caches
 __pycache__/
 *.py[cod]
-*$py.class
-
-# C extensions
-*.so
-
-# Distribution / packaging
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
 *.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
-
-# Virtual environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
-
-# IDE and editors
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Jupyter Notebook checkpoints
-.ipynb_checkpoints
-*/.ipynb_checkpoints/*
-
-# Testing and coverage
-.tox/
-.nox/
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.py,cover
-.hypothesis/
+build/
+dist/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.ipynb_checkpoints/
+.coverage
+htmlcov/
 
-# Large scientific data (strictly keep raw NetCDF / GRIB out of git)
-data/raw/*
-!data/raw/README.md
-data/interim/*
-!data/interim/README.md
-data/interim*/
-data/processed_observational/
-data/processed/*
-!data/processed/README.md
-!data/raw/synthetic_sample.nc
-!data/processed/test.parquet
+# --- Environments / editors
+.env
+.venv/
+venv/
+env/
+.vscode/
+.idea/
+*.swp
 
-# Large tabular outputs (only explicitly allowed small files are tracked)
-*.parquet
-!data/processed/test.parquet
-
-# Trained model binaries and checkpoints
-artifacts/models/*.joblib
-artifacts/models/*.pt
-artifacts/models/*.bin
-artifacts/models_observational/*.joblib
-artifacts/models_observational/*.pt
-artifacts/models_observational/*.bin
-!artifacts/README.md
-!artifacts/models/README.md
-!artifacts/models/monsooncast_models.joblib
-
-# External observational dataset root (never track large raw NetCDF/ERA5 archives)
+# --- RAW DATA: never commit (IMD + ERA5 live outside git; see data/README.md)
 DataSet Monssoncast/
+data/raw/*
+data/interim*/
+data/processed*/
+!data/README.md
 
-# OS specific files
+# --- Large / regenerable outputs
+*.parquet
+*.joblib
+*.npz
+artifacts/experiment_*/
+logs/
+archive/
+
+# Small serving files ARE committed (built by scripts/build_serving.py, checked < 50 MB)
+!artifacts/serving/
+!artifacts/serving/*.joblib
+!artifacts/serving/*.parquet
+
+# --- Documents / OS
+*.pdf
 .DS_Store
 Thumbs.db
 desktop.ini
-
-# PDF documents (keep binary PDFs out of repository)
-*.pdf
-docs/*.pdf
