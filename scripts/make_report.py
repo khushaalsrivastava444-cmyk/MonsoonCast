@@ -251,7 +251,7 @@ def main() -> None:
     fig_importance(exps, figs / "feature_importance.png")
     (reports / "results.md").write_text("\n".join(md), encoding="utf-8")
     (reports / "results.json").write_text(json.dumps(payload, indent=2), encoding="utf-8")
-    print("\n".join(md))
+    print(f"Wrote {reports / 'results.md'}, {reports / 'results.json'} and figures in {figs}")
 
 
 if __name__ == "__main__":

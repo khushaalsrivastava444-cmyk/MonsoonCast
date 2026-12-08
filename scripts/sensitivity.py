@@ -58,6 +58,16 @@ def run_variant(data_cfg: DataConfig, exp_cfg: ExperimentConfig, rain, manifest,
     return out
 
 
+def from_main_run(exp: ExperimentConfig) -> dict:
+    """The default setting (>= 50 mm, lead 1) is the main experiment: reuse its results (500 resamples)."""
+    r = json.loads((load_experiment_config(experiment=exp.name).run_dir / "results.json").read_text())
+    out = {"test_years": list(range(2020, 2026)), "base_rate_test": r["base_rates"]["test"],
+           "n_test_events": int(sum(v["n_events"] for v in r["per_year"].values())), "seconds": 0, "from_main_run": True}
+    for name in ("ensemble", "climatology", "persistence"):
+        out[name] = {k: r["calibrated"][name][k] for k in KEEP}
+    return out
+
+
 def with_target(data_cfg: DataConfig, **target) -> DataConfig:
     return data_cfg.model_copy(update={"target": data_cfg.target.model_copy(update=target)})
 
@@ -96,7 +106,8 @@ def main() -> None:
 
         if "thresholds" in args.parts:
             rep["thresholds"] = {}
-            for label, target in [("ge_50mm", {}), ("ge_64.5mm", {"threshold_mm": 64.5}),
+            rep["thresholds"]["ge_50mm"] = from_main_run(exp)
+            for label, target in [("ge_64.5mm", {"threshold_mm": 64.5}),
                                   ("ge_115.6mm", {"threshold_mm": 115.6}), ("per_cell_p95", {"percentile": 95.0})]:
                 rep["thresholds"][label] = r = run_variant(with_target(base, **target), exp, rain, manifest, era5)
                 log.info(f"{exp_name} threshold {label}: base rate {r['base_rate_test']:.4f}, BSS {r['ensemble']['bss_vs_climatology']:.3f}")
@@ -104,7 +115,8 @@ def main() -> None:
 
         if "lead" in args.parts:
             rep["lead_days"] = {}
-            for lead in (1, 2, 3):
+            rep["lead_days"]["1"] = from_main_run(exp)
+            for lead in (2, 3):
                 rep["lead_days"][str(lead)] = r = run_variant(with_target(base, lead_days=lead), exp, rain, manifest, era5)
                 log.info(f"{exp_name} lead {lead}: BSS {r['ensemble']['bss_vs_climatology']:.3f}")
                 out_path.write_text(json.dumps(report, indent=2))
@@ -118,7 +130,7 @@ def write_markdown(report: dict) -> None:
 
     md = ["# Sensitivity and robustness (real data)", "",
           "Ensemble = mean of calibrated members; BSS is relative to the smoothed climatology of the same event definition.",
-          "95% CIs: spatial-date block bootstrap, 200 resamples.", ""]
+          "95% CIs: spatial-date block bootstrap, 200 resamples (500 for the main-run rows: >= 50 mm, lead 1).", ""]
     for exp_name, rep in report.items():
         if "rolling_origin" in rep:
             md += [f"## Experiment {exp_name}: rolling-origin evaluation", "",
