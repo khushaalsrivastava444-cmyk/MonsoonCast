@@ -1,0 +1,112 @@
+{
+  "A": {
+    "experiment": "A",
+    "label": "antecedent observed rainfall",
+    "description": "IMD antecedent rainfall only (usable in real time)",
+    "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall",
+    "created": "2026-12-14T18:23:08",
+    "splits": {
+      "train": [
+        2001,
+        2002,
+        2003,
+        2004,
+        2005,
+        2006,
+        2007,
+        2008,
+        2009,
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016
+      ],
+      "calibration": [
+        2017,
+        2018,
+        2019
+      ],
+      "test": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025
+      ]
+    },
+    "target": {
+      "threshold_mm": 50.0,
+      "percentile": null,
+      "lead_days": 1
+    },
+    "domain": {
+      "lat_min": 18.0,
+      "lat_max": 25.0,
+      "lon_min": 73.0,
+      "lon_max": 82.0,
+      "resolution": 0.25,
+      "buffer_cells": 2
+    },
+    "imd_files": 25,
+    "era5_files": 0
+  },
+  "B": {
+    "experiment": "B",
+    "label": "retrospective reanalysis diagnostic",
+    "description": "IMD + ERA5 reanalysis of UTC day t-1 (retrospective reanalysis diagnostic)",
+    "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall + ERA5 reanalysis (UTC day t-1)",
+    "created": "2026-12-14T18:43:10",
+    "splits": {
+      "train": [
+        2001,
+        2002,
+        2003,
+        2004,
+        2005,
+        2006,
+        2007,
+        2008,
+        2009,
+        2010,
+        2011,
+        2012,
+        2013,
+        2014,
+        2015,
+        2016
+      ],
+      "calibration": [
+        2017,
+        2018,
+        2019
+      ],
+      "test": [
+        2020,
+        2021,
+        2022,
+        2023,
+        2024,
+        2025
+      ]
+    },
+    "target": {
+      "threshold_mm": 50.0,
+      "percentile": null,
+      "lead_days": 1
+    },
+    "domain": {
+      "lat_min": 18.0,
+      "lat_max": 25.0,
+      "lon_min": 73.0,
+      "lon_max": 82.0,
+      "resolution": 0.25,
+      "buffer_cells": 2
+    },
+    "imd_files": 25,
+    "era5_files": 25
+  }
+}
