@@ -1,17 +1,14 @@
 .git
 .github
-__pycache__
+**/__pycache__
 *.pyc
-*.pyo
-*.pyd
 .venv
 venv
-env
 *.egg-info
-build
-dist
 .pytest_cache
-.coverage
-htmlcov
-.DS_Store
-Thumbs.db
+.ruff_cache
+DataSet Monssoncast
+archive
+logs
+artifacts/experiment_*
+data/processed*
