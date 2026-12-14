@@ -105,8 +105,8 @@ it a deliberately strong reference.
 | Calibration | 2017–2019 (3 seasons, 0.39 M rows) | calibrators, decision thresholds |
 | Test | 2020–2025 (6 seasons, 0.78 M rows) | final evaluation, used once |
 
-Year ranges are validated as chronological and non-overlapping (`config.Splits`). A test retrains
-the whole pipeline after scrambling every test-year target and checks that all calibrators,
+Year ranges are validated as chronological and non-overlapping (`config.Splits`). A `full_data` test
+(run locally with `scripts/check_real.py`) retrains the whole pipeline on real IMD data after scrambling every test-year target and checks that all calibrators,
 thresholds and calibration-year predictions are identical. This proves the test years are never
 used for fitting.
 

@@ -4,8 +4,8 @@ Branch: `real-data-cleanup`. Raw data in `DataSet Monssoncast/` (never committed
 
 ## Done
 - **Phase 0** — checkpoint commit; dataset root via `MONSOONCAST_DATASET_ROOT` (default `./DataSet Monssoncast`); no `D:\` paths.
-- **Phase 1** — synthetic outputs, PDF generators, notebooks (→ `archive/`), PyTorch MLP, NWP/TIGGE adapter,
-  synthetic ERA5, old 03-UTC hourly ERA5 alignment, 7 configs → 2 configs. Synthetic fixture kept for tests only.
+- **Phase 1** — generated (non-observational) outputs, PDF generators, notebooks, PyTorch MLP, NWP/TIGGE adapter,
+  generated ERA5, old 03-UTC hourly ERA5 alignment, 7 configs → 2 configs.
 - **Phase 2** — lean pipeline (`config`, `data/imd`, `data/era5`, `features`, `models`, `metrics`, `pipeline`);
   M1–M12 fixed; IMD day convention verified (r = 0.970 for 24 h ending 03 UTC on D).
 - **Phase 3** — ERA5 2001–2025 downloaded (Earthmover Icechunk; Planette evaluated, too slow: global chunks).

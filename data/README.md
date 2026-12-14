@@ -1,7 +1,7 @@
 # Data
 
 **No raw data is stored in this repository.** The pipeline reads real data from an external
-folder and refuses to run if it is missing. There is no synthetic fallback.
+folder and stops with a clear error if it is missing. MonsoonCast never generates or substitutes data.
 
 ## Where the data must be
 
@@ -65,8 +65,14 @@ python scripts/download_era5.py        # resumable; about 35 min; about 110 MB i
 `artifacts/experiment_<A|B>/` (gitignored). Only the small files the deployed app and API need are
 committed, in `artifacts/serving/`. See `docs/data_dictionary.md` for every column.
 
-## Synthetic data
+## Redistribution
 
-`monsooncast.data.synthetic.write_synthetic_imd` writes a tiny IMD-like archive (9 × 9 cells,
-6 years). It is used **only by the automated tests** (`tests/conftest.py`), so CI can run without
-real data. It is never used for any reported number.
+IMD's download page states no licence for redistribution, and IMD's data-supply undertakings forbid
+passing data on to third parties, so **no IMD values are committed** -- not even a small test sample.
+The committed serving files hold only forecasts, model parameters and verification scores.
+
+Consequences for testing:
+- CI runs unit tests on small hand-written arrays defined inside the test files, plus API/app tests
+  on the committed serving files.
+- Tests that read the real files are marked `@pytest.mark.full_data`. CI skips them; run them locally
+  with `python scripts/check_real.py` (fails if the dataset is missing) before each release.

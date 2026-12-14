@@ -152,6 +152,13 @@ def write_markdown(report: dict) -> None:
             for lead, r in rep["lead_days"].items():
                 md.append(f"| {lead} | {cell(r['ensemble'], 'bss_vs_climatology')} | {cell(r['ensemble'], 'pr_auc')} | {r['persistence']['bss_vs_climatology']:.3f} | {r['ensemble']['csi']:.3f} |")
             md.append("")
+    missing = []
+    for exp_name in ("A", "B"):
+        rep = report.get(exp_name, {})
+        done = set(rep.get("rolling_origin", {}))
+        missing += [f"{exp_name} rolling origin {y}" for y in range(2018, 2026) if str(y) not in done]
+        missing += [f"{exp_name} {part}" for part in ("thresholds", "lead_days") if part not in rep]
+    md += ["## Runs not completed", "", *(f"- {m}: not run (time limit)" for m in missing)] if missing else []
     project_path("reports/sensitivity.md").write_text("\n".join(md), encoding="utf-8")
 
     fig, ax = plt.subplots(figsize=(7, 3.2))

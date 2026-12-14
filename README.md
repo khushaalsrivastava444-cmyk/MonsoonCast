@@ -10,8 +10,8 @@ MonsoonCast estimates the **calibrated probability that tomorrow's rainfall is �
 June–September monsoon. It is a B.Tech (AI & DS) project, built to be small enough to explain line by line.
 
 Every number in this README comes from **real observations**: IMD 0.25° gridded daily rainfall
-(2001–2025) and, for one experiment, ERA5 reanalysis. There is no synthetic data and no synthetic fallback.
-A small synthetic generator exists only as a test fixture (`src/monsooncast/data/synthetic.py`).
+(2001–2025) and, for one experiment, ERA5 reanalysis. Nothing in the project generates or substitutes
+data: if the dataset folder is missing, the pipeline stops with a clear error.
 
 > **Note on the 50 mm threshold.** IMD categories are *rather heavy* 35.6–64.4 mm, *heavy* 64.5–115.5 mm,
 > *very heavy* 115.6–204.4 mm. 50 mm is a common research threshold, **not** IMD "heavy rain".
@@ -126,21 +126,34 @@ python scripts/sensitivity.py                # reports/sensitivity.md
 python scripts/explain.py --experiment A     # SHAP summary
 python scripts/build_serving.py              # artifacts/serving/ (used by API and app)
 
-pytest                                       # real-data tests auto-skip without the data
+pytest                                       # unit tests; full_data tests skip without the data
+python scripts/check_real.py                 # full_data tests on the real files (must pass)
 ruff check src tests api app scripts
 ```
+
+### Testing and releases
+
+- **CI** (GitHub Actions) runs `ruff` and `pytest -m "not full_data"`: unit tests on small hand-written
+  arrays defined inside the test files, plus API and app tests on the committed serving files. CI has no
+  IMD data, because IMD data are not redistributed (see [`data/README.md`](data/README.md)).
+- **Tests that need the real IMD/ERA5 files** are marked `@pytest.mark.full_data`. Before each release
+  I run `python scripts/check_real.py`. Unlike plain `pytest`, it fails instead of skipping when the
+  dataset is missing.
 
 Configuration lives in two files: `configs/data.yaml` (paths, domain, splits, target) and
 `configs/experiment.yaml` (features, model hyperparameters, calibration, evaluation, experiments A/B).
 
 ## App and API
 
-Both read only `artifacts/serving/`, which is committed (every file is under 10 MB). Each shows its
-provenance: data source, experiment, splits and training date.
+Both read only `artifacts/serving/`, which is committed and built from the real-data runs by
+`scripts/build_serving.py` (every file is under 10 MB). Each shows its provenance: data source,
+experiment, splits and training date. The files hold forecasts, model parameters and scores only;
+observed IMD rainfall is never published. If the serving files are missing, the app stops with an
+error and the API returns 503. Neither generates data.
 
 - **Streamlit** ([live](https://monsooncast-popwidywnbpu3rgwkn5skh.streamlit.app/), or locally with
   `streamlit run app/streamlit_app.py`):
-  - test-day map explorer with a date picker;
+  - forecast explorer: probability, climatology and member-spread maps for any test day;
   - A vs B comparison;
   - reliability and uncertainty.
 - **FastAPI** ([live docs](https://monsooncast-api.onrender.com/docs), or locally with `uvicorn api.main:app`):
@@ -157,10 +170,10 @@ curl -X POST localhost:8000/predict -H "Content-Type: application/json" \
 
 ```
 configs/        data.yaml, experiment.yaml
-src/monsooncast config.py, data/ (imd, era5, synthetic fixture), features.py, models.py, metrics.py, pipeline.py
+src/monsooncast config.py, data/ (imd, era5), features.py, models.py, metrics.py, pipeline.py
 scripts/        run_experiment, download_era5, check_day_convention, make_report, sensitivity, explain, build_serving
 api/  app/      FastAPI service and Streamlit app
-tests/          unit tests on a synthetic fixture + real-data tests that skip without the data
+tests/          unit tests on hand-written arrays + @pytest.mark.full_data tests on the real files
 reports/        results.md/json, sensitivity.md/json, figures/
 docs/           methodology, limitations, data dictionary
 ```

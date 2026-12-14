@@ -6,12 +6,14 @@ abstract: >-
   monsoon zone (18-25N, 73-82E), the calibrated probability that next-day rainfall reaches 50 mm or more
   during June-September. Trained on IMD observed gridded rainfall 2001-2016, calibrated on 2017-2019 and
   evaluated once on 2020-2025; an ERA5 reanalysis experiment is reported as a retrospective diagnostic.
+  All results come from real observations; the repository contains code, trained models, forecasts and
+  scores, but no IMD data (obtain it from IMD Pune).
 authors:
   - family-names: "Srivastava"
     given-names: "Khushaal"
     email: "khushaalsrivastava444@gmail.com"
 version: "1.0.0"
-date-released: "2026-12-08"
+date-released: "2026-12-14"
 repository-code: "https://github.com/khushaalsrivastava444-cmyk/MonsoonCast"
 license: "MIT"
 keywords:

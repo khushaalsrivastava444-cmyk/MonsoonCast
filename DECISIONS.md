@@ -15,6 +15,12 @@ Choices made during the real-data cleanup, with the reason for each.
 - **Random forest kept rather than HistGradientBoosting.** HGB was 5× faster but slightly worse (BSS 0.080 vs 0.088).
 - **The quantile model is fitted on a 20% sample of the training rows.** Fitting on all rows took 637 s; coverage is reported.
 
+## Real data only, and IMD redistribution (2026-12-14)
+- **Real data only.** The generated-data test module was deleted, with every use of it. CI unit tests use small hand-written arrays defined inside the test files. Tests that need the real files are marked `@pytest.mark.full_data`; CI skips them, and `scripts/check_real.py` runs them locally before each release.
+- **No IMD values are committed, not even a test sample.** IMD's gridded-data download page asks for a citation (Pai et al., 2014) but states no licence for redistribution. IMD's data-supply undertakings forbid passing data to third parties, and the IRI Data Library states that it has no IMD permission to redistribute. An email asking IMD whether a small test sample may be committed has been drafted but not sent.
+- **The serving files hold forecasts and scores only.** `rain_d0` and `target_rain` were removed from `artifacts/serving/test_predictions.parquet`, and the quantile columns are dropped because the app no longer uses them. The app no longer shows observed-rain maps, and spread vs error is published as a decile score table. `tests/test_app.py` enforces this.
+- **Git history is not rewritten.** Commit `5c8917f` (branch `real-data-cleanup`) added a serving parquet with observed IMD values (`rain_d0`, `target_rain`). That commit is reachable from `real-data-cleanup` and `real-data-only`. The plan is to squash-merge into master, so master never contains it, and then delete both branches on GitHub.
+
 ## Sensitivity runs (`reports/sensitivity.md`)
 Each finished run was saved to `reports/sensitivity.json` as it completed. The chain was stopped on 2026-12-08 because of the time limit.
 
