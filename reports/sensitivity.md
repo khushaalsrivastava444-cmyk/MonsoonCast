@@ -50,7 +50,23 @@ Train 2001..Y−4, calibrate Y−3..Y−1, test Y.
 | 2022 | 0.0425 | 0.127 [0.046, 0.187] | 0.307 [0.167, 0.403] | 0.106 | 0.199 |
 | 2023 | 0.0324 | 0.119 [0.076, 0.157] | 0.291 [0.219, 0.360] | 0.108 | 0.192 |
 | 2024 | 0.0364 | 0.093 [0.051, 0.124] | 0.262 [0.190, 0.330] | 0.132 | 0.185 |
+| 2025 | 0.0368 | 0.068 [0.046, 0.093] | 0.184 [0.148, 0.227] | 0.077 | 0.138 |
 
-Ensemble BSS across the 7 origins run: mean 0.103, min 0.074, max 0.127; positive in 7/7 years.
+Ensemble BSS across the 8 origins run: mean 0.098, min 0.068, max 0.127; positive in 8/8 years.
 
-**Not run (time limit):** Experiment B rolling origin 2025; Experiment B event-definition and lead-time variants (only Experiment A was planned for those). See `DECISIONS.md`.
+## Experiment B: event definition (test 2020–2025)
+
+| Event | Test base rate | Test events | Ensemble BSS [95% CI] | Ensemble PR-AUC [95% CI] | Climatology PR-AUC | CSI |
+|---|---|---|---|---|---|---|
+| ge_50mm | 0.0342 | 26,611 | 0.100 [0.080, 0.119] | 0.244 [0.204, 0.284] | 0.082 | 0.172 |
+| ge_64.5mm | 0.0199 | 15,519 | 0.091 [0.073, 0.107] | 0.208 [0.175, 0.245] | 0.058 | 0.154 |
+| ge_115.6mm | 0.0043 | 3,358 | 0.054 [0.042, 0.069] | 0.111 [0.083, 0.144] | 0.019 | 0.108 |
+| per_cell_p95 | 0.0587 | 45,742 | 0.087 [0.072, 0.102] | 0.222 [0.194, 0.257] | 0.071 | 0.169 |
+
+## Experiment B: lead time (≥ 50 mm, test 2020–2025)
+
+| Lead (days) | Ensemble BSS [95% CI] | Ensemble PR-AUC [95% CI] | Persistence BSS | CSI |
+|---|---|---|---|---|
+| 1 | 0.100 [0.080, 0.119] | 0.244 [0.204, 0.284] | 0.024 | 0.172 |
+| 2 | 0.029 [0.020, 0.040] | 0.133 [0.103, 0.167] | -0.010 | 0.100 |
+| 3 | 0.015 [0.008, 0.024] | 0.111 [0.086, 0.143] | -0.015 | 0.080 |
