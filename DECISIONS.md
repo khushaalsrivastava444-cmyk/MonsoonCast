@@ -22,12 +22,12 @@ Choices made during the real-data cleanup, with the reason for each.
 - **Git history is not rewritten.** Commit `5c8917f` (branch `real-data-cleanup`) added a serving parquet with observed IMD values (`rain_d0`, `target_rain`). That commit is reachable from `real-data-cleanup` and `real-data-only`. The plan is to squash-merge into master, so master never contains it, and then delete both branches on GitHub.
 
 ## Sensitivity runs (`reports/sensitivity.md`)
-Each finished run was saved to `reports/sensitivity.json` as it completed. The chain was stopped on 2026-12-08 because of the time limit.
+On 2026-12-08 the chain was stopped because of the time limit, leaving Experiment B's 2025 origin, thresholds and lead times not run. On 2026-12-14 every sensitivity run was repeated on the real data and all of them finished:
 
 | Analysis | Experiment A | Experiment B |
 |---|---|---|
-| Rolling origin 2018–2025 | done (8/8 years) | 2018–2024 done; **2025: not run (time limit)** |
-| Thresholds 64.5 mm, 115.6 mm, per-cell p95 | done | **not run (time limit)** |
-| Lead 2 and 3 days | done | **not run (time limit)** |
+| Rolling origin 2018–2025 | done (8/8 years) | done (8/8 years) |
+| Thresholds 64.5 mm, 115.6 mm, per-cell p95 | done | done |
+| Lead 2 and 3 days | done | done |
 
-The main Experiment B results (≥ 50 mm, lead 1, test 2020–2025) are complete and are in `reports/results.md`.
+The Experiment A numbers are identical to the 2026-12-08 run.

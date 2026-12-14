@@ -53,27 +53,25 @@ Full tables (all models, uncalibrated members, B − A, per year, quantile cover
 
 - **Rolling origin** (train 2001..Y−4, calibrate Y−3..Y−1, test one year Y):
   - Experiment A: ensemble BSS is positive in 8 of 8 years, 2018–2025 (mean 0.086, range 0.059–0.111).
-  - Experiment B: positive in all 7 years run, 2018–2024 (mean 0.103). The 2025 origin was not run because of the time limit.
-- **Event definition (Experiment A)** — ensemble BSS by threshold:
+  - Experiment B: positive in 8 of 8 years, 2018–2025 (mean 0.098, range 0.068–0.127).
+- **Event definition** (test 2020–2025) — ensemble BSS by threshold:
 
-  | Threshold | Ensemble BSS |
-  |---|---|
-  | ≥ 50 mm | 0.089 |
-  | ≥ 64.5 mm (IMD heavy) | 0.082 |
-  | ≥ 115.6 mm (IMD very heavy, 0.4% of cell-days) | 0.050 |
-  | per-cell 95th percentile | 0.070 |
+  | Threshold | A | B |
+  |---|---|---|
+  | ≥ 50 mm | 0.089 | 0.100 |
+  | ≥ 64.5 mm (IMD heavy) | 0.082 | 0.091 |
+  | ≥ 115.6 mm (IMD very heavy, 0.4% of cell-days) | 0.050 | 0.054 |
+  | per-cell 95th percentile | 0.070 | 0.087 |
 
-- **Lead time (Experiment A)** — ensemble BSS by lead:
+- **Lead time** (≥ 50 mm) — ensemble BSS by lead:
 
-  | Lead | Ensemble BSS |
-  |---|---|
-  | 1 day | 0.089 |
-  | 2 days | 0.025 |
-  | 3 days | 0.013 |
+  | Lead | A | B |
+  |---|---|---|
+  | 1 day | 0.089 | 0.100 |
+  | 2 days | 0.025 | 0.029 |
+  | 3 days | 0.013 | 0.015 |
 
-  Rainfall history alone carries little information beyond tomorrow.
-
-Status of each sensitivity run, and why some were not run, is in [`DECISIONS.md`](DECISIONS.md).
+  Rainfall history alone carries little information beyond tomorrow, and the t−1 ERA5 fields add little at longer leads.
 
 ## Data
 
