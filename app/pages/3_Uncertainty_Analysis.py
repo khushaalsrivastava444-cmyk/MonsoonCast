@@ -5,7 +5,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -15,18 +14,17 @@ from common import (  # noqa: E402
     MODEL_LABELS,
     SERIES,
     experiments,
-    predictions,
     provenance_caption,
     require_serving,
     results,
+    spread_error,
 )
 
 st.set_page_config(page_title="Uncertainty Analysis · MonsoonCast", layout="wide")
 require_serving()
 st.title("Uncertainty Analysis")
-provenance_caption()
-
 name = st.radio("Experiment", experiments(), horizontal=True, format_func=lambda n: f"Experiment {n}")
+provenance_caption(name)
 cal = results(name)["calibrated"]
 
 st.subheader("Reliability: do forecast probabilities match observed frequencies?")
@@ -48,15 +46,13 @@ st.dataframe(pd.DataFrame([{"Member (UNCALIBRATED)": MODEL_LABELS.get(m, m), "Br
              hide_index=True, column_config={c: st.column_config.NumberColumn(format="%.4f") for c in ["Brier", "BSS", "ECE"]})
 
 st.subheader("Member spread vs ensemble error")
-df = predictions()
-p, spread = df[f"p_{name}"].to_numpy(), df[f"spread_{name}"].to_numpy()
-y = (df["target_rain"].to_numpy() >= 50).astype(float)
-bins = pd.qcut(spread, 10, duplicates="drop")
-tab = pd.DataFrame({"spread": spread, "abs_err": np.abs(p - y), "event": y, "p": p}).groupby(bins, observed=True).mean()
-f = go.Figure(go.Scatter(x=tab["spread"], y=tab["abs_err"], mode="lines+markers", line={"color": SERIES[0], "width": 2}))
+tab = spread_error(name)
+f = go.Figure(go.Scatter(x=tab["spread"], y=tab["abs_err"], mode="lines+markers", line={"color": SERIES[0], "width": 2},
+                         customdata=tab["n"], hovertemplate="spread %{x:.4f}<br>mean error %{y:.4f}<br>n=%{customdata:,}<extra></extra>"))
 f.update_layout(height=320, xaxis_title="Mean member spread (std of calibrated member probabilities), deciles", yaxis_title="Mean |probability − outcome|",
                 margin={"l": 10, "r": 10, "t": 10, "b": 10})
 st.plotly_chart(f, width="stretch")
+st.caption("Test years. Larger member disagreement goes with larger forecast error, so spread is a usable warning sign.")
 
 q = results(name).get("quantile_regression")
 if q:

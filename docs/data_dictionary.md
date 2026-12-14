@@ -59,5 +59,9 @@ One row = one grid cell on one issue day *t* (1 June – 29 September, 2001–20
 | File | Used by |
 |---|---|
 | `model_bundle.joblib` | API (Experiment A, the version usable in real time) |
-| `test_predictions.parquet` | App. Columns: `date`, `lat`, `lon`, `rain_d0`, `target_rain`, `p_climatology`, `q10`, `q50`, `q90`, `p_A`, `spread_A`, `p_B`, `spread_B` for 2020–2025 |
-| `results_*.json`, `feature_importance_*.json`, `cell_bss_*.csv`, `comparison.json` | App |
+| `test_predictions.parquet` | App. Forecasts only: `date`, `lat`, `lon`, `p_climatology`, `p_A`, `spread_A`, `p_B`, `spread_B` for the 2020–2025 test days |
+| `results_*.json`, `feature_importance_*.json`, `cell_bss_*.csv`, `comparison.json` | App (scores, skill maps, B − A) |
+| `spread_error_*.json` | App: mean member spread and mean \|probability − outcome\| per spread decile |
+| `provenance.json` | App: data source, splits, target, training date and number of input files per experiment |
+
+No serving file contains observed IMD rainfall values; `tests/test_app.py` checks this.

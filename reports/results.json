@@ -594,14 +594,14 @@
       "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall",
       "experiment": "A",
       "runtime_seconds": {
-        "feature_table": 2.5,
+        "feature_table": 1.1,
         "fit": {
-          "logistic_regression": 10.5,
-          "random_forest": 301.6,
-          "xgboost": 44.3,
-          "quantile_regression": 115.7
+          "logistic_regression": 5.2,
+          "random_forest": 182.0,
+          "xgboost": 74.4,
+          "quantile_regression": 177.2
         },
-        "total": 751.1
+        "total": 806.2
       },
       "coverage": {
         "source": "IMD observed 0.25 deg daily gridded rainfall (Pai et al., 2014)",
@@ -1223,14 +1223,14 @@
       "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall + ERA5 reanalysis (UTC day t-1)",
       "experiment": "B",
       "runtime_seconds": {
-        "feature_table": 2.2,
+        "feature_table": 4.5,
         "fit": {
-          "logistic_regression": 9.0,
-          "random_forest": 123.0,
-          "xgboost": 62.1,
-          "quantile_regression": 126.1
+          "logistic_regression": 17.4,
+          "random_forest": 440.6,
+          "xgboost": 119.1,
+          "quantile_regression": 184.8
         },
-        "total": 499.5
+        "total": 1230.4
       },
       "coverage": {
         "source": "IMD observed 0.25 deg daily gridded rainfall (Pai et al., 2014)",
@@ -1343,7 +1343,7 @@
         "b_minus_a": 0.00891199999999999,
         "ci95": [
           0.006235269085727887,
-          0.011724743456603936
+          0.011724743456604052
         ],
         "significant": true
       },
@@ -1394,7 +1394,7 @@
       "bss_vs_climatology": {
         "b_minus_a": 0.010737999999999998,
         "ci95": [
-          0.0057638209697384955,
+          0.0057638209697384365,
           0.015183366361246486
         ],
         "significant": true

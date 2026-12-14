@@ -53,7 +53,7 @@ st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch",
 st.markdown(
     "\n".join(f"- **{EXPERIMENT_LABELS[n]}**" for n in experiments())
     + "\n\nAll probabilities are **calibrated** on 2017–2019 (isotonic regression) and the ensemble is the plain "
-    "average of the calibrated members. Pages: **Rainfall Explorer** (daily maps), **Model Comparison** "
+    "average of the calibrated members. Pages: **Forecast Explorer** (daily forecast maps), **Model Comparison** "
     "(A vs B, per year, feature importance), **Uncertainty Analysis** (reliability, spread, rain intervals)."
 )
 st.info(

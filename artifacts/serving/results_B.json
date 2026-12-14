@@ -592,14 +592,14 @@
   "data_source": "IMD observed 0.25\u00b0 daily gridded rainfall + ERA5 reanalysis (UTC day t-1)",
   "experiment": "B",
   "runtime_seconds": {
-    "feature_table": 2.2,
+    "feature_table": 4.5,
     "fit": {
-      "logistic_regression": 9.0,
-      "random_forest": 123.0,
-      "xgboost": 62.1,
-      "quantile_regression": 126.1
+      "logistic_regression": 17.4,
+      "random_forest": 440.6,
+      "xgboost": 119.1,
+      "quantile_regression": 184.8
     },
-    "total": 499.5
+    "total": 1230.4
   },
   "coverage": {
     "source": "IMD observed 0.25 deg daily gridded rainfall (Pai et al., 2014)",

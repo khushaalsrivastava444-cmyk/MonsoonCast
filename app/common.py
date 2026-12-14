@@ -29,7 +29,7 @@ SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
 
 
 def require_serving() -> None:
-    if not (SERVING / "results_A.json").is_file():
+    if not all((SERVING / f).is_file() for f in ("results_A.json", "provenance.json", "test_predictions.parquet")):
         st.error("Serving files not found. Run `python scripts/run_experiment.py --experiment A` "
                  "and `python scripts/build_serving.py` first.")
         st.stop()
@@ -68,12 +68,29 @@ def predictions() -> pd.DataFrame:
     return df
 
 
+@st.cache_data
+def provenance() -> dict:
+    return json.loads((SERVING / "provenance.json").read_text())
+
+
+@st.cache_data
+def spread_error(name: str) -> pd.DataFrame:
+    return pd.DataFrame(json.loads((SERVING / f"spread_error_{name}.json").read_text()))
+
+
 def provenance_caption(name: str = "A") -> None:
-    r = results(name)
-    cov = r.get("coverage", {})
+    """Data source, experiment, splits and training date, read from the serving files (not hard-coded)."""
+    p = provenance()[name]
+    s = p["splits"]
+
+    def span(years):
+        return f"{years[0]}–{years[-1]}" if len(years) > 1 else str(years[0])
+
     st.caption(
-        f"Data: {r['data_source']} · {cov.get('box_cells', 1073):,} cells (0.25°), Central India 18–25°N, 73–82°E · "
-        f"train 2001–2016, calibration 2017–2019, test 2020–2025 · {r['label']}."
+        f"Data: {p['data_source']} ({p['imd_files']} yearly IMD files"
+        + (f", {p['era5_files']} ERA5 files" if p["era5_files"] else "") + ") · "
+        f"Experiment {name}: {p['label']} · train {span(s['train'])}, calibration {span(s['calibration'])}, "
+        f"test {span(s['test'])} · trained {p['created'][:10]}. Forecasts and scores only; observed IMD values are not shown."
     )
 
 
