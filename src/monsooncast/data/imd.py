@@ -82,7 +82,7 @@ def load_imd(cfg: DataConfig, years: list[int], dataset_root: str | Path | None 
     if not imd_dir.is_dir():
         raise FileNotFoundError(
             f"IMD directory not found: {imd_dir}. Set MONSOONCAST_DATASET_ROOT to the folder that "
-            "contains IMD/RF25_ind{year}_rfp25.nc (there is no synthetic fallback)."
+            "contains IMD/RF25_ind{year}_rfp25.nc. MonsoonCast never generates or substitutes data."
         )
     d = cfg.domain
     pad = d.buffer_cells * d.resolution

@@ -1,4 +1,4 @@
-"""End-to-end steps used by the scripts (and by the tests on a synthetic fixture).
+"""End-to-end steps used by the scripts and by the full_data tests.
 
 prepare_features -> train -> evaluate
 """

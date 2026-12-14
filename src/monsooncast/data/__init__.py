@@ -1,1 +1,1 @@
-"""Data loading: IMD rainfall, ERA5 predictors, and a tiny synthetic test fixture."""
+"""Data loading: IMD rainfall and ERA5 predictors (real files only; missing data is an error)."""

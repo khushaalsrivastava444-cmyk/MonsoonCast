@@ -1,34 +1,54 @@
-"""Shared fixtures: a tiny synthetic IMD archive and small configs (no real data needed)."""
+"""Shared test setup.
+
+Two kinds of tests:
+- unit tests: run everywhere (including CI) on small hand-written arrays defined in each test file
+  and on the committed real-data serving bundle in artifacts/serving/;
+- ``@pytest.mark.full_data`` tests: read the real IMD/ERA5 files from MONSOONCAST_DATASET_ROOT
+  (default "DataSet Monssoncast/"). They are skipped when the data are absent, unless
+  MONSOONCAST_REQUIRE_FULL_DATA=1 (set by scripts/check_real.py), in which case missing data is an error.
+"""
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
-from monsooncast.config import DataConfig, ExperimentConfig
-from monsooncast.data.synthetic import write_synthetic_imd
+from monsooncast.config import DataConfig, ExperimentConfig, resolve_dataset_root
 
-YEARS = list(range(2001, 2007))
+DATASET_ROOT = resolve_dataset_root()
+REAL_YEARS = list(range(2001, 2007))
+IMD_PRESENT = all((DATASET_ROOT / "IMD" / f"RF25_ind{y}_rfp25.nc").is_file() for y in REAL_YEARS + [2020])
+ERA5_PRESENT = (DATASET_ROOT / "ERA5" / "era5_daily_2020.nc").is_file()
 
 
-@pytest.fixture(scope="session")
-def synthetic_root(tmp_path_factory):
-    root = tmp_path_factory.mktemp("dataset")
-    write_synthetic_imd(root / "IMD", YEARS)
-    return root
+def pytest_collection_modifyitems(config, items):
+    if IMD_PRESENT:
+        return
+    if os.environ.get("MONSOONCAST_REQUIRE_FULL_DATA") == "1":
+        raise pytest.UsageError(
+            f"Real IMD data not found under {DATASET_ROOT}. Set MONSOONCAST_DATASET_ROOT to the folder "
+            "that contains IMD/RF25_ind{year}_rfp25.nc."
+        )
+    skip = pytest.mark.skip(reason=f"real IMD data not found under {DATASET_ROOT} (full_data test)")
+    for item in items:
+        if "full_data" in item.keywords:
+            item.add_marker(skip)
 
 
 @pytest.fixture()
-def data_cfg(synthetic_root) -> DataConfig:
+def real_cfg() -> DataConfig:
+    """Real IMD files, cut to a 5 x 5-cell sub-box (20-21N, 75-76E) and six seasons to keep tests fast."""
     return DataConfig.model_validate({
-        "dataset_root": str(synthetic_root),
+        "dataset_root": str(DATASET_ROOT),
         "domain": {"lat_min": 20.0, "lat_max": 21.0, "lon_min": 75.0, "lon_max": 76.0, "buffer_cells": 2},
         "splits": {"train": [2001, 2003], "calibration": [2004, 2004], "test": [2005, 2006]},
-        "target": {"threshold_mm": 30.0, "lead_days": 1},
+        "target": {"threshold_mm": 50.0, "lead_days": 1},
     })
 
 
 @pytest.fixture()
-def exp_cfg() -> ExperimentConfig:
+def small_exp_cfg() -> ExperimentConfig:
     return ExperimentConfig.model_validate({
         "name": "test",
         "models": {

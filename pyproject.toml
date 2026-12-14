@@ -69,6 +69,7 @@ ignore = ["E501"]
 minversion = "7.0"
 addopts = "-ra -q --strict-markers"
 testpaths = ["tests"]
+markers = ["full_data: reads the real IMD/ERA5 files (skipped when absent; run with scripts/check_real.py)"]
 pythonpath = ["src", "."]
 filterwarnings = [
     "ignore::DeprecationWarning",
